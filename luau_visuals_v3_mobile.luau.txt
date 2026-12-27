@@ -1,0 +1,5211 @@
+-- ============================================================================
+-- МОДУЛЬ 1: ЯДРО, СЕРВИСЫ, СОСТОЯНИЕ, БЕЗОПАСНАЯ ОЧИСТКА И УТИЛИТЫ
+-- Roblox Luau | Полностью клиентский косметический движок (Mobile Touch)
+-- ============================================================================
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
+local Lighting = game:GetService("Lighting")
+
+local LocalPlayer = Players.LocalPlayer
+if not LocalPlayer then
+	pcall(function()
+		Players:GetPropertyChangedSignal("LocalPlayer"):Wait()
+	end)
+	LocalPlayer = Players.LocalPlayer
+end
+if not LocalPlayer then
+	return
+end
+
+local TAG = "LuauVisualsStudioV3"
+local Core = {}
+local Data = {}
+local FX = {}
+local Env = {}
+local UI = {}
+local Loop = {}
+
+do
+	Core.TAG = TAG
+	Core.GUI_NAME = TAG .. "_ScreenGui"
+	Core.ORBIT_NAME = TAG .. "_WorldFX"
+	Core.EXTRAS_NAME = TAG .. "_ExtrasFX"
+	Core.WEATHER_NAME = TAG .. "_WeatherBox"
+	Core.CC_NAME = TAG .. "_ColorCorrection"
+	Core.BLOOM_NAME = TAG .. "_Bloom"
+	Core.SUNRAYS_NAME = TAG .. "_SunRays"
+	Core.DOF_NAME = TAG .. "_DepthOfField"
+	Core.ATMO_NAME = TAG .. "_Atmosphere"
+	Core.HL_NAME = TAG .. "_Highlight"
+	Core.LIGHT_NAME = TAG .. "_PointLight"
+	Core.TRAIL_NAME = TAG .. "_Trail"
+	Core.ATT_PREFIX = TAG .. "_Att_"
+	Core.PART_PREFIX = TAG .. "_Emit_"
+	Core.TEX_SPARK = "rbxasset://textures/particles/sparkles_main.dds"
+	Core.TEX_SMOKE = "rbxasset://textures/particles/smoke_main.dds"
+	Core.TEX_FIRE = "rbxasset://textures/particles/fire_main.dds"
+	Core.TEX_CORE = "rbxasset://textures/particles/explosion01_core_main.dds"
+
+	Core.Connections = {}
+	Core.Destroyed = false
+	Core.CharReady = false
+	Core.OriginalEnv = {}
+	Core.Textures = {
+		Spark = Core.TEX_SPARK,
+		Smoke = Core.TEX_SMOKE,
+		Fire = Core.TEX_FIRE,
+		Core = Core.TEX_CORE,
+	}
+
+	-- Начальное состояние (синхронизировано с настройками конструктора)
+	Core.State = {
+		ActiveTab = "auras",
+		ActivePreset = "arctic",
+		ActivePalette = "arctic",
+		ActiveUiTheme = "obsidian",
+		ActiveColorTarget = "Primary",
+		MenuOpen = true,
+		PhotoMode = false,
+		LowEndMode = false,
+		ChromaMode = false,
+		ChromaSpeed = 0.25,
+		DayNightCycle = false,
+		DayNightSpeed = 0.65,
+		Weather = "none",
+
+		Colors = {
+			Primary = Color3.fromRGB(245, 158, 11),
+			Secondary = Color3.fromRGB(251, 191, 36),
+			Accent = Color3.fromRGB(245, 158, 11),
+			HighlightFill = Color3.fromRGB(245, 158, 11),
+			HighlightOutline = Color3.fromRGB(254, 243, 199),
+			TrailStart = Color3.fromRGB(245, 158, 11),
+			TrailEnd = Color3.fromRGB(253, 230, 138),
+			Particle = Color3.fromRGB(253, 230, 138),
+			Tint = Color3.fromRGB(255, 245, 228),
+		},
+
+		Auras = {
+			Highlight = true,
+			LightCore = true,
+			GyroRings = true,
+			EnergyWings = true,
+			CrownHalo = true,
+			GroundSigil = true,
+			Lightning = false,
+			BodyTrail = true,
+			HandTrails = true,
+			OrbitShards = true,
+			Shockwaves = true,
+			BackMandala = true,
+			SkyPillar = false,
+			WristRings = true,
+			EnergyHelix = true,
+			GhostTrail = false,
+			Footsteps = true,
+		},
+
+		Particles = {
+			Sparks = true,
+			Fire = false,
+			Sakura = false,
+			Snow = false,
+			Stardust = true,
+			Mist = false,
+			EnergyOrbs = true,
+			Electric = false,
+			Nebula = false,
+			SpeedLines = true,
+		},
+
+		Lighting = {
+			ColorCorrection = true,
+			Bloom = true,
+			SunRays = true,
+			DepthOfField = false,
+			Atmosphere = true,
+			Brightness = 0.06,
+			Contrast = 0.16,
+			Saturation = 0.22,
+			ClockTime = 20.5,
+			Exposure = 0.15,
+			FogEnd = 420,
+			BloomIntensity = 0.72,
+			BloomSize = 24,
+			BloomThreshold = 0.85,
+			SunRaysIntensity = 0.16,
+			AtmosphereDensity = 0.32,
+			AtmosphereHaze = 1.4,
+		},
+
+		Camera = {
+			FOV = 74,
+			RunBob = false,
+			Vignette = true,
+			Letterbox = false,
+			InfoWidget = false,
+			Crosshair = false,
+		},
+
+		Tuning = {
+			OrbitSpeed = 1.25,
+			OrbitRadius = 3.50,
+			BeamWidth = 0.22,
+			BeamTransparency = 0.20,
+			WingSpan = 1.0,
+			WingSpeed = 1.4,
+			HighlightFillT = 0.76,
+			HighlightOutlineT = 0.15,
+			TrailLifetime = 0.75,
+			TrailEmission = 0.90,
+			ParticleRate = 24,
+			ParticleSize = 0.40,
+			ParticleSpeed = 1.80,
+			LightBrightness = 1.8,
+			LightRange = 14,
+			HudTitle = "Visuals",
+			HudOpacity = 0.12,
+			HudScale = 0.94,
+		},
+	}
+
+	Core.DefaultState = nil
+	Core.Profiles = {}
+
+	function Core.SaveProfile(slotIdx)
+		Core.Profiles[slotIdx] = {
+			Auras = Core.DeepCopy(Core.State.Auras),
+			Particles = Core.DeepCopy(Core.State.Particles),
+			Colors = Core.DeepCopy(Core.State.Colors),
+			Tuning = Core.DeepCopy(Core.State.Tuning),
+			Lighting = Core.DeepCopy(Core.State.Lighting),
+			Camera = Core.DeepCopy(Core.State.Camera),
+			Weather = Core.State.Weather,
+			ChromaMode = Core.State.ChromaMode,
+			ActivePalette = Core.State.ActivePalette,
+		}
+	end
+
+	function Core.LoadProfile(slotIdx)
+		local p = Core.Profiles[slotIdx]
+		if not p then return false end
+		Core.State.Auras = Core.DeepCopy(p.Auras)
+		Core.State.Particles = Core.DeepCopy(p.Particles)
+		Core.State.Colors = Core.DeepCopy(p.Colors)
+		Core.State.Tuning = Core.DeepCopy(p.Tuning)
+		Core.State.Lighting = Core.DeepCopy(p.Lighting)
+		Core.State.Camera = Core.DeepCopy(p.Camera)
+		Core.State.Weather = p.Weather
+		Core.State.ChromaMode = p.ChromaMode
+		Core.State.ActivePalette = p.ActivePalette
+		return true
+	end
+
+	function Core.Clamp(val, minVal, maxVal)
+		if val < minVal then return minVal end
+		if val > maxVal then return maxVal end
+		return val
+	end
+
+	function Core.Round(val, decimals)
+		local mult = 10 ^ (decimals or 0)
+		return math.floor(val * mult + 0.5) / mult
+	end
+
+	function Core.Lerp(a, b, t)
+		return a + (b - a) * t
+	end
+
+	function Core.LerpColor(c1, c2, t)
+		return Color3.new(
+			Core.Lerp(c1.R, c2.R, t),
+			Core.Lerp(c1.G, c2.G, t),
+			Core.Lerp(c1.B, c2.B, t)
+		)
+	end
+
+	function Core.HSV(h, s, v)
+		local ok, col = pcall(function()
+			return Color3.fromHSV(h % 1, Core.Clamp(s, 0, 1), Core.Clamp(v, 0, 1))
+		end)
+		if ok and col then return col end
+		return Color3.fromRGB(56, 189, 248)
+	end
+
+	function Core.Brighten(c, amount)
+		return Color3.new(
+			Core.Clamp(c.R + amount, 0, 1),
+			Core.Clamp(c.G + amount, 0, 1),
+			Core.Clamp(c.B + amount, 0, 1)
+		)
+	end
+
+	function Core.Darken(c, amount)
+		return Color3.new(
+			Core.Clamp(c.R - amount, 0, 1),
+			Core.Clamp(c.G - amount, 0, 1),
+			Core.Clamp(c.B - amount, 0, 1)
+		)
+	end
+
+	function Core.DeepCopy(tbl)
+		if type(tbl) ~= "table" then return tbl end
+		local out = {}
+		for k, v in pairs(tbl) do
+			if type(v) == "table" then
+				out[k] = Core.DeepCopy(v)
+			else
+				out[k] = v
+			end
+		end
+		return out
+	end
+
+	function Core.Bind(conn)
+		if conn then
+			table.insert(Core.Connections, conn)
+		end
+		return conn
+	end
+
+	function Core.SafeCall(fn)
+		local ok, res = pcall(fn)
+		return ok, res
+	end
+
+	function Core.SafeDestroy(inst)
+		if inst then
+			pcall(function()
+				inst:Destroy()
+			end)
+		end
+	end
+
+	function Core.SafeDestroyByName(parent, name)
+		if not parent then return end
+		pcall(function()
+			local found = parent:FindFirstChild(name)
+			if found then
+				found:Destroy()
+			end
+		end)
+	end
+
+	function Core.SafeSet(obj, prop, val)
+		if not obj then return end
+		pcall(function()
+			obj[prop] = val
+		end)
+	end
+
+	function Core.New(className, props, parent)
+		local inst = Instance.new(className)
+		if props then
+			for k, v in pairs(props) do
+				pcall(function()
+					inst[k] = v
+				end)
+			end
+		end
+		if parent then
+			pcall(function()
+				inst.Parent = parent
+			end)
+		end
+		return inst
+	end
+
+	function Core.Corner(parent, radius)
+		return Core.New("UICorner", {
+			CornerRadius = UDim.new(0, radius or 8),
+		}, parent)
+	end
+
+	function Core.Stroke(parent, color, thickness, transparency)
+		return Core.New("UIStroke", {
+			Color = color or Color3.fromRGB(58, 68, 84),
+			Thickness = thickness or 1,
+			Transparency = transparency or 0.35,
+			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		}, parent)
+	end
+
+	function Core.Gradient(parent, c0, c1, rotation)
+		return Core.New("UIGradient", {
+			Color = ColorSequence.new(c0, c1),
+			Rotation = rotation or 90,
+		}, parent)
+	end
+
+	function Core.Padding(parent, top, right, bottom, left)
+		return Core.New("UIPadding", {
+			PaddingTop = UDim.new(0, top or 0),
+			PaddingRight = UDim.new(0, right or top or 0),
+			PaddingBottom = UDim.new(0, bottom or top or 0),
+			PaddingLeft = UDim.new(0, left or right or top or 0),
+		}, parent)
+	end
+
+	function Core.Tween(obj, duration, props, style, dir)
+		if not obj then return nil end
+		local ok, tw = pcall(function()
+			local info = TweenInfo.new(
+				duration or 0.18,
+				style or Enum.EasingStyle.Quad,
+				dir or Enum.EasingDirection.Out
+			)
+			local t = TweenService:Create(obj, info, props)
+			t:Play()
+			return t
+		end)
+		if ok then return tw end
+		return nil
+	end
+
+	function Core.FormatClock(clockTime)
+		local hours = math.floor(clockTime % 24)
+		local mins = math.floor((clockTime - math.floor(clockTime)) * 60)
+		local hs = hours < 10 and ("0" .. tostring(hours)) or tostring(hours)
+		local ms = mins < 10 and ("0" .. tostring(mins)) or tostring(mins)
+		return hs .. ":" .. ms
+	end
+
+	function Core.GetCharacterParts(char)
+		if not char then return nil, nil, nil, nil end
+		local root = char:FindFirstChild("HumanoidRootPart")
+		local head = char:FindFirstChild("Head")
+		local leftHand = char:FindFirstChild("LeftHand") or char:FindFirstChild("Left Arm")
+		local rightHand = char:FindFirstChild("RightHand") or char:FindFirstChild("Right Arm")
+		return root, head, leftHand, rightHand
+	end
+
+	function Core.GetGuiParent()
+		local ok, coreGui = pcall(function()
+			return game:GetService("CoreGui")
+		end)
+		if ok and coreGui then
+			local writable = pcall(function()
+				local probe = Instance.new("Folder")
+				probe.Name = TAG .. "_Probe"
+				probe.Parent = coreGui
+				probe:Destroy()
+			end)
+			if writable then
+				return coreGui
+			end
+		end
+		return LocalPlayer:WaitForChild("PlayerGui")
+	end
+
+	function Core.SnapshotEnvironment()
+		local snap = {}
+		pcall(function()
+			snap.Brightness = Lighting.Brightness
+			snap.ClockTime = Lighting.ClockTime
+			snap.FogEnd = Lighting.FogEnd
+			snap.FogStart = Lighting.FogStart
+			snap.FogColor = Lighting.FogColor
+			snap.Ambient = Lighting.Ambient
+			snap.OutdoorAmbient = Lighting.OutdoorAmbient
+			snap.ExposureCompensation = Lighting.ExposureCompensation
+			snap.GlobalShadows = Lighting.GlobalShadows
+		end)
+		pcall(function()
+			local cam = Workspace.CurrentCamera
+			if cam then
+				snap.FOV = cam.FieldOfView
+			end
+		end)
+		Core.OriginalEnv = snap
+	end
+
+	function Core.RestoreEnvironment()
+		local snap = Core.OriginalEnv
+		if not snap then return end
+		pcall(function()
+			if snap.Brightness ~= nil then Lighting.Brightness = snap.Brightness end
+			if snap.ClockTime ~= nil then Lighting.ClockTime = snap.ClockTime end
+			if snap.FogEnd ~= nil then Lighting.FogEnd = snap.FogEnd end
+			if snap.FogStart ~= nil then Lighting.FogStart = snap.FogStart end
+			if snap.FogColor ~= nil then Lighting.FogColor = snap.FogColor end
+			if snap.Ambient ~= nil then Lighting.Ambient = snap.Ambient end
+			if snap.OutdoorAmbient ~= nil then Lighting.OutdoorAmbient = snap.OutdoorAmbient end
+			if snap.ExposureCompensation ~= nil then Lighting.ExposureCompensation = snap.ExposureCompensation end
+			if snap.GlobalShadows ~= nil then Lighting.GlobalShadows = snap.GlobalShadows end
+		end)
+		pcall(function()
+			local cam = Workspace.CurrentCamera
+			if cam and snap.FOV ~= nil then
+				cam.FieldOfView = snap.FOV
+			end
+		end)
+	end
+
+	function Core.CleanupOldCopies()
+		pcall(function()
+			if type(shared) == "table" and type(shared[TAG]) == "function" then
+				pcall(shared[TAG])
+			end
+		end)
+		pcall(function()
+			if type(shared) == "table" and type(shared["MobileCosmeticsV2"]) == "function" then
+				pcall(shared["MobileCosmeticsV2"])
+			end
+		end)
+		pcall(function()
+			local cg = game:GetService("CoreGui")
+			Core.SafeDestroyByName(cg, Core.GUI_NAME)
+			Core.SafeDestroyByName(cg, "MobileCosmeticsV2_ScreenGui")
+			Core.SafeDestroyByName(cg, "ClientCosmeticsMobileHUD_v1_Gui")
+		end)
+		local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+		if pg then
+			Core.SafeDestroyByName(pg, Core.GUI_NAME)
+			Core.SafeDestroyByName(pg, "MobileCosmeticsV2_ScreenGui")
+			Core.SafeDestroyByName(pg, "ClientCosmeticsMobileHUD_v1_Gui")
+		end
+
+		local lightingNames = {
+			Core.CC_NAME, Core.BLOOM_NAME, Core.SUNRAYS_NAME, Core.DOF_NAME, Core.ATMO_NAME,
+			"MobileCosmeticsV2_ColorCorrection", "ClientCosmeticsMobileHUD_v1_ColorCorrection",
+		}
+		for _, n in ipairs(lightingNames) do
+			Core.SafeDestroyByName(Lighting, n)
+		end
+
+		local worldNames = {
+			Core.ORBIT_NAME, Core.EXTRAS_NAME, Core.WEATHER_NAME,
+			"MobileCosmeticsV2_OrbitFolder", "ClientCosmeticsMobileHUD_v1_Orbit",
+		}
+		for _, n in ipairs(worldNames) do
+			Core.SafeDestroyByName(Workspace, n)
+		end
+
+		local char = LocalPlayer.Character
+		if char then
+			pcall(function()
+				for _, obj in ipairs(char:GetDescendants()) do
+					local nm = obj.Name
+					if string.sub(nm, 1, #TAG) == TAG
+						or string.sub(nm, 1, 17) == "MobileCosmeticsV2"
+						or string.sub(nm, 1, 25) == "ClientCosmeticsMobileHUD_"
+					then
+						pcall(function() obj:Destroy() end)
+					end
+				end
+			end)
+		end
+	end
+
+	Core.DefaultState = Core.DeepCopy(Core.State)
+end
+
+-- ============================================================================
+-- МОДУЛЬ 2: КАТАЛОГИ ПРЕСЕТОВ, ПАЛИТР, ТЕМ ОФОРМЛЕНИЯ И МЕТАДАННЫХ UI
+-- 20 кинематографических пресетов мира · 24 палитры · 4 темы · 17 аур · 10 частиц
+-- ============================================================================
+
+do
+	-- 4 темы визуального оформления мобильного интерфейса
+	Data.UiThemes = {
+		{
+			Id = "obsidian",
+			Name = "Обсидиан",
+			Desc = "Глубокий тёмный студийный стиль",
+			PanelBg = Color3.fromRGB(14, 18, 25),
+			SurfaceBg = Color3.fromRGB(22, 28, 38),
+			CardBg = Color3.fromRGB(26, 33, 45),
+			CardOnBg = Color3.fromRGB(24, 42, 60),
+			Border = Color3.fromRGB(52, 62, 78),
+			TextMain = Color3.fromRGB(238, 244, 252),
+			TextMuted = Color3.fromRGB(142, 155, 173),
+			HeaderBg = Color3.fromRGB(18, 23, 32),
+			DangerBg = Color3.fromRGB(58, 26, 32),
+			DangerText = Color3.fromRGB(255, 165, 178),
+			BgTrans = 0.08,
+		},
+		{
+			Id = "glass",
+			Name = "Матовое стекло",
+			Desc = "Лёгкая полупрозрачная панель",
+			PanelBg = Color3.fromRGB(18, 24, 34),
+			SurfaceBg = Color3.fromRGB(28, 36, 48),
+			CardBg = Color3.fromRGB(32, 41, 56),
+			CardOnBg = Color3.fromRGB(26, 52, 72),
+			Border = Color3.fromRGB(130, 160, 196),
+			TextMain = Color3.fromRGB(246, 250, 255),
+			TextMuted = Color3.fromRGB(178, 192, 210),
+			HeaderBg = Color3.fromRGB(24, 32, 44),
+			DangerBg = Color3.fromRGB(68, 30, 38),
+			DangerText = Color3.fromRGB(255, 182, 192),
+			BgTrans = 0.34,
+		},
+		{
+			Id = "neon",
+			Name = "Кибер-неон",
+			Desc = "Контрастная чёрно-синяя рамка",
+			PanelBg = Color3.fromRGB(8, 10, 18),
+			SurfaceBg = Color3.fromRGB(14, 18, 32),
+			CardBg = Color3.fromRGB(18, 22, 38),
+			CardOnBg = Color3.fromRGB(26, 22, 54),
+			Border = Color3.fromRGB(92, 76, 176),
+			TextMain = Color3.fromRGB(242, 246, 255),
+			TextMuted = Color3.fromRGB(146, 152, 186),
+			HeaderBg = Color3.fromRGB(12, 14, 24),
+			DangerBg = Color3.fromRGB(68, 18, 42),
+			DangerText = Color3.fromRGB(255, 132, 182),
+			BgTrans = 0.06,
+		},
+		{
+			Id = "mono",
+			Name = "Серебро",
+			Desc = "Спокойный графитовый минимализм",
+			PanelBg = Color3.fromRGB(22, 24, 27),
+			SurfaceBg = Color3.fromRGB(32, 34, 38),
+			CardBg = Color3.fromRGB(36, 39, 44),
+			CardOnBg = Color3.fromRGB(54, 58, 66),
+			Border = Color3.fromRGB(82, 88, 96),
+			TextMain = Color3.fromRGB(245, 247, 250),
+			TextMuted = Color3.fromRGB(160, 166, 174),
+			HeaderBg = Color3.fromRGB(26, 28, 32),
+			DangerBg = Color3.fromRGB(64, 34, 36),
+			DangerText = Color3.fromRGB(245, 178, 182),
+			BgTrans = 0.1,
+		},
+	}
+
+	-- 18 курированных цветовых палитр
+	Data.Palettes = {
+		{
+			Id = "arctic", Name = "Арктический лёд", Desc = "Кристальный голубой и белый",
+			Primary = Color3.fromRGB(56, 189, 248),
+			Secondary = Color3.fromRGB(125, 211, 252),
+			Accent = Color3.fromRGB(56, 189, 248),
+			Fill = Color3.fromRGB(56, 189, 248),
+			Outline = Color3.fromRGB(224, 242, 254),
+			TrailStart = Color3.fromRGB(56, 189, 248),
+			TrailEnd = Color3.fromRGB(224, 242, 254),
+			Particle = Color3.fromRGB(186, 230, 253),
+			Tint = Color3.fromRGB(232, 246, 255),
+		},
+		{
+			Id = "sunset", Name = "Янтарный закат", Desc = "Тёплый золотой и персиковый",
+			Primary = Color3.fromRGB(245, 158, 11),
+			Secondary = Color3.fromRGB(251, 191, 36),
+			Accent = Color3.fromRGB(251, 146, 60),
+			Fill = Color3.fromRGB(245, 158, 11),
+			Outline = Color3.fromRGB(254, 243, 199),
+			TrailStart = Color3.fromRGB(239, 68, 68),
+			TrailEnd = Color3.fromRGB(253, 224, 71),
+			Particle = Color3.fromRGB(254, 240, 138),
+			Tint = Color3.fromRGB(255, 242, 222),
+		},
+		{
+			Id = "sakura", Name = "Токийская сакура", Desc = "Нежно-розовый и лавандовый",
+			Primary = Color3.fromRGB(244, 114, 182),
+			Secondary = Color3.fromRGB(249, 168, 212),
+			Accent = Color3.fromRGB(236, 72, 153),
+			Fill = Color3.fromRGB(244, 114, 182),
+			Outline = Color3.fromRGB(252, 231, 243),
+			TrailStart = Color3.fromRGB(244, 114, 182),
+			TrailEnd = Color3.fromRGB(216, 180, 254),
+			Particle = Color3.fromRGB(251, 207, 232),
+			Tint = Color3.fromRGB(255, 238, 246),
+		},
+		{
+			Id = "emerald", Name = "Изумрудный лес", Desc = "Свежий нефритовый и мята",
+			Primary = Color3.fromRGB(16, 185, 129),
+			Secondary = Color3.fromRGB(52, 211, 153),
+			Accent = Color3.fromRGB(16, 185, 129),
+			Fill = Color3.fromRGB(16, 185, 129),
+			Outline = Color3.fromRGB(209, 250, 229),
+			TrailStart = Color3.fromRGB(5, 150, 105),
+			TrailEnd = Color3.fromRGB(167, 243, 208),
+			Particle = Color3.fromRGB(110, 231, 183),
+			Tint = Color3.fromRGB(232, 255, 244),
+		},
+		{
+			Id = "crimson", Name = "Кровавая луна", Desc = "Рубиновый и тлеющий алый",
+			Primary = Color3.fromRGB(225, 29, 72),
+			Secondary = Color3.fromRGB(251, 113, 133),
+			Accent = Color3.fromRGB(244, 63, 94),
+			Fill = Color3.fromRGB(190, 18, 60),
+			Outline = Color3.fromRGB(255, 228, 230),
+			TrailStart = Color3.fromRGB(159, 18, 57),
+			TrailEnd = Color3.fromRGB(253, 164, 175),
+			Particle = Color3.fromRGB(254, 205, 211),
+			Tint = Color3.fromRGB(255, 226, 230),
+		},
+		{
+			Id = "amethyst", Name = "Аметист", Desc = "Мистический фиолетовый и лиловый",
+			Primary = Color3.fromRGB(168, 85, 247),
+			Secondary = Color3.fromRGB(192, 132, 252),
+			Accent = Color3.fromRGB(192, 132, 252),
+			Fill = Color3.fromRGB(147, 51, 234),
+			Outline = Color3.fromRGB(243, 232, 255),
+			TrailStart = Color3.fromRGB(126, 34, 206),
+			TrailEnd = Color3.fromRGB(216, 180, 254),
+			Particle = Color3.fromRGB(233, 213, 255),
+			Tint = Color3.fromRGB(244, 234, 255),
+		},
+		{
+			Id = "cyber", Name = "Киберпанк", Desc = "Циан и электрическая фуксия",
+			Primary = Color3.fromRGB(34, 211, 238),
+			Secondary = Color3.fromRGB(232, 121, 249),
+			Accent = Color3.fromRGB(34, 211, 238),
+			Fill = Color3.fromRGB(8, 145, 178),
+			Outline = Color3.fromRGB(240, 171, 252),
+			TrailStart = Color3.fromRGB(34, 211, 238),
+			TrailEnd = Color3.fromRGB(217, 70, 239),
+			Particle = Color3.fromRGB(165, 243, 252),
+			Tint = Color3.fromRGB(228, 244, 255),
+		},
+		{
+			Id = "solar", Name = "Солнечный рай", Desc = "Яркое золото и шампань",
+			Primary = Color3.fromRGB(250, 204, 21),
+			Secondary = Color3.fromRGB(254, 240, 138),
+			Accent = Color3.fromRGB(234, 179, 8),
+			Fill = Color3.fromRGB(234, 179, 8),
+			Outline = Color3.fromRGB(255, 251, 235),
+			TrailStart = Color3.fromRGB(250, 204, 21),
+			TrailEnd = Color3.fromRGB(255, 255, 255),
+			Particle = Color3.fromRGB(254, 249, 195),
+			Tint = Color3.fromRGB(255, 250, 234),
+		},
+		{
+			Id = "abyss", Name = "Океанская бездна", Desc = "Глубокий синий и бирюза",
+			Primary = Color3.fromRGB(37, 99, 235),
+			Secondary = Color3.fromRGB(96, 165, 250),
+			Accent = Color3.fromRGB(59, 130, 246),
+			Fill = Color3.fromRGB(29, 78, 216),
+			Outline = Color3.fromRGB(191, 219, 254),
+			TrailStart = Color3.fromRGB(30, 64, 175),
+			TrailEnd = Color3.fromRGB(56, 189, 248),
+			Particle = Color3.fromRGB(147, 197, 253),
+			Tint = Color3.fromRGB(218, 234, 255),
+		},
+		{
+			Id = "aurora", Name = "Северное сияние", Desc = "Бирюзовый с переливом в салатовый",
+			Primary = Color3.fromRGB(45, 212, 191),
+			Secondary = Color3.fromRGB(134, 239, 172),
+			Accent = Color3.fromRGB(45, 212, 191),
+			Fill = Color3.fromRGB(13, 148, 136),
+			Outline = Color3.fromRGB(204, 251, 241),
+			TrailStart = Color3.fromRGB(45, 212, 191),
+			TrailEnd = Color3.fromRGB(129, 140, 248),
+			Particle = Color3.fromRGB(153, 246, 228),
+			Tint = Color3.fromRGB(224, 255, 248),
+		},
+		{
+			Id = "inferno", Name = "Адское пламя", Desc = "Огненный оранжевый и угольный",
+			Primary = Color3.fromRGB(249, 115, 22),
+			Secondary = Color3.fromRGB(239, 68, 68),
+			Accent = Color3.fromRGB(249, 115, 22),
+			Fill = Color3.fromRGB(234, 88, 12),
+			Outline = Color3.fromRGB(254, 215, 170),
+			TrailStart = Color3.fromRGB(220, 38, 38),
+			TrailEnd = Color3.fromRGB(251, 146, 60),
+			Particle = Color3.fromRGB(253, 186, 116),
+			Tint = Color3.fromRGB(255, 232, 216),
+		},
+		{
+			Id = "silver", Name = "Лунное серебро", Desc = "Чистый белый и стальной",
+			Primary = Color3.fromRGB(203, 213, 225),
+			Secondary = Color3.fromRGB(248, 250, 252),
+			Accent = Color3.fromRGB(226, 232, 240),
+			Fill = Color3.fromRGB(148, 163, 184),
+			Outline = Color3.fromRGB(255, 255, 255),
+			TrailStart = Color3.fromRGB(226, 232, 240),
+			TrailEnd = Color3.fromRGB(100, 116, 139),
+			Particle = Color3.fromRGB(241, 245, 249),
+			Tint = Color3.fromRGB(246, 248, 252),
+		},
+		{
+			Id = "toxic", Name = "Кислотный лайм", Desc = "Яркий неоново-салатовый",
+			Primary = Color3.fromRGB(132, 204, 22),
+			Secondary = Color3.fromRGB(190, 242, 100),
+			Accent = Color3.fromRGB(163, 230, 53),
+			Fill = Color3.fromRGB(101, 163, 13),
+			Outline = Color3.fromRGB(236, 252, 203),
+			TrailStart = Color3.fromRGB(132, 204, 22),
+			TrailEnd = Color3.fromRGB(52, 211, 153),
+			Particle = Color3.fromRGB(217, 249, 157),
+			Tint = Color3.fromRGB(240, 255, 220),
+		},
+		{
+			Id = "retro", Name = "Ретровейв 80-х", Desc = "Закатная маджента и тёплый коралл",
+			Primary = Color3.fromRGB(232, 121, 249),
+			Secondary = Color3.fromRGB(251, 113, 133),
+			Accent = Color3.fromRGB(232, 121, 249),
+			Fill = Color3.fromRGB(192, 38, 211),
+			Outline = Color3.fromRGB(253, 164, 175),
+			TrailStart = Color3.fromRGB(244, 63, 94),
+			TrailEnd = Color3.fromRGB(168, 85, 247),
+			Particle = Color3.fromRGB(245, 208, 254),
+			Tint = Color3.fromRGB(255, 230, 248),
+		},
+		{
+			Id = "storm", Name = "Штормовая молния", Desc = "Холодный индиго и блеск грозы",
+			Primary = Color3.fromRGB(129, 140, 248),
+			Secondary = Color3.fromRGB(165, 243, 252),
+			Accent = Color3.fromRGB(129, 140, 248),
+			Fill = Color3.fromRGB(79, 70, 229),
+			Outline = Color3.fromRGB(224, 242, 254),
+			TrailStart = Color3.fromRGB(99, 102, 241),
+			TrailEnd = Color3.fromRGB(165, 243, 252),
+			Particle = Color3.fromRGB(199, 210, 254),
+			Tint = Color3.fromRGB(226, 232, 255),
+		},
+		{
+			Id = "obsidian_gold", Name = "Чёрное золото", Desc = "Благородная бронза и слоновая кость",
+			Primary = Color3.fromRGB(217, 175, 92),
+			Secondary = Color3.fromRGB(246, 228, 178),
+			Accent = Color3.fromRGB(217, 175, 92),
+			Fill = Color3.fromRGB(161, 122, 48),
+			Outline = Color3.fromRGB(255, 248, 224),
+			TrailStart = Color3.fromRGB(217, 175, 92),
+			TrailEnd = Color3.fromRGB(82, 74, 58),
+			Particle = Color3.fromRGB(253, 230, 172),
+			Tint = Color3.fromRGB(252, 246, 232),
+		},
+		{
+			Id = "jade", Name = "Морской нефрит", Desc = "Нежный аквамарин и жемчуг",
+			Primary = Color3.fromRGB(20, 184, 166),
+			Secondary = Color3.fromRGB(94, 234, 212),
+			Accent = Color3.fromRGB(45, 212, 191),
+			Fill = Color3.fromRGB(15, 118, 110),
+			Outline = Color3.fromRGB(204, 251, 241),
+			TrailStart = Color3.fromRGB(20, 184, 166),
+			TrailEnd = Color3.fromRGB(224, 242, 254),
+			Particle = Color3.fromRGB(153, 246, 228),
+			Tint = Color3.fromRGB(232, 255, 252),
+		},
+		{
+			Id = "void", Name = "Тёмная материя", Desc = "Глубокий графит с фиолетовым краем",
+			Primary = Color3.fromRGB(109, 40, 217),
+			Secondary = Color3.fromRGB(167, 139, 250),
+			Accent = Color3.fromRGB(139, 92, 246),
+			Fill = Color3.fromRGB(30, 20, 48),
+			Outline = Color3.fromRGB(196, 181, 253),
+			TrailStart = Color3.fromRGB(76, 29, 149),
+			TrailEnd = Color3.fromRGB(15, 12, 28),
+			Particle = Color3.fromRGB(196, 181, 253),
+			Tint = Color3.fromRGB(222, 214, 244),
+		},
+		{
+			Id = "valkyrie", Name = "Валькирия", Desc = "Белое сияние и королевское золото",
+			Primary = Color3.fromRGB(250, 204, 21),
+			Secondary = Color3.fromRGB(254, 249, 195),
+			Accent = Color3.fromRGB(234, 179, 8),
+			Fill = Color3.fromRGB(254, 243, 199),
+			Outline = Color3.fromRGB(255, 255, 255),
+			TrailStart = Color3.fromRGB(253, 224, 71),
+			TrailEnd = Color3.fromRGB(255, 255, 255),
+			Particle = Color3.fromRGB(254, 240, 138),
+			Tint = Color3.fromRGB(255, 252, 238),
+		},
+		{
+			Id = "pastel", Name = "Пастельный рассвет", Desc = "Сирень, персик и небесно-голубой",
+			Primary = Color3.fromRGB(192, 132, 252),
+			Secondary = Color3.fromRGB(125, 211, 252),
+			Accent = Color3.fromRGB(244, 114, 182),
+			Fill = Color3.fromRGB(216, 180, 254),
+			Outline = Color3.fromRGB(255, 241, 242),
+			TrailStart = Color3.fromRGB(244, 114, 182),
+			TrailEnd = Color3.fromRGB(125, 211, 252),
+			Particle = Color3.fromRGB(253, 230, 245),
+			Tint = Color3.fromRGB(252, 244, 255),
+		},
+		{
+			Id = "cobalt", Name = "Кобальтовый импульс", Desc = "Насыщенный сапфир и белый неон",
+			Primary = Color3.fromRGB(37, 99, 235),
+			Secondary = Color3.fromRGB(96, 165, 250),
+			Accent = Color3.fromRGB(59, 130, 246),
+			Fill = Color3.fromRGB(29, 78, 216),
+			Outline = Color3.fromRGB(219, 234, 254),
+			TrailStart = Color3.fromRGB(37, 99, 235),
+			TrailEnd = Color3.fromRGB(147, 197, 253),
+			Particle = Color3.fromRGB(191, 219, 254),
+			Tint = Color3.fromRGB(230, 240, 255),
+		},
+		{
+			Id = "blood_moon", Name = "Алое затмение", Desc = "Угольный чёрный и багровый край",
+			Primary = Color3.fromRGB(185, 28, 28),
+			Secondary = Color3.fromRGB(248, 113, 113),
+			Accent = Color3.fromRGB(220, 38, 38),
+			Fill = Color3.fromRGB(69, 10, 10),
+			Outline = Color3.fromRGB(254, 202, 202),
+			TrailStart = Color3.fromRGB(153, 27, 27),
+			TrailEnd = Color3.fromRGB(252, 165, 165),
+			Particle = Color3.fromRGB(254, 178, 178),
+			Tint = Color3.fromRGB(255, 224, 224),
+		},
+		{
+			Id = "mint", Name = "Ледяная мята", Desc = "Освежающий ментол и бирюзовый блик",
+			Primary = Color3.fromRGB(52, 211, 153),
+			Secondary = Color3.fromRGB(110, 231, 183),
+			Accent = Color3.fromRGB(16, 185, 129),
+			Fill = Color3.fromRGB(16, 185, 129),
+			Outline = Color3.fromRGB(236, 253, 245),
+			TrailStart = Color3.fromRGB(52, 211, 153),
+			TrailEnd = Color3.fromRGB(165, 243, 252),
+			Particle = Color3.fromRGB(209, 250, 229),
+			Tint = Color3.fromRGB(238, 255, 248),
+		},
+		{
+			Id = "prism", Name = "Призма", Desc = "Яркий коралл, циан и ультрамарин",
+			Primary = Color3.fromRGB(232, 121, 249),
+			Secondary = Color3.fromRGB(34, 211, 238),
+			Accent = Color3.fromRGB(192, 132, 252),
+			Fill = Color3.fromRGB(168, 85, 247),
+			Outline = Color3.fromRGB(240, 249, 255),
+			TrailStart = Color3.fromRGB(244, 114, 182),
+			TrailEnd = Color3.fromRGB(34, 211, 238),
+			Particle = Color3.fromRGB(250, 232, 255),
+			Tint = Color3.fromRGB(246, 238, 255),
+		},
+	}
+
+	-- 20 кинематографических пресетов мира (небо + атмосфера + свет + ауры)
+	Data.Presets = {
+		{
+			Id = "arctic",
+			Name = "Ледяная буря",
+			Desc = "Холодные сумерки, неон-лёд и снег",
+			Palette = "arctic",
+			Weather = "snow",
+			ClockTime = 21.2,
+			Brightness = 1.6,
+			Exposure = 0.12,
+			FogEnd = 360,
+			FogColor = Color3.fromRGB(26, 44, 68),
+			Ambient = Color3.fromRGB(48, 72, 102),
+			OutdoorAmbient = Color3.fromRGB(68, 98, 136),
+			Contrast = 0.16,
+			Saturation = 0.12,
+			LightBrightness = 0.02,
+			BloomIntensity = 0.85,
+			BloomSize = 26,
+			SunRays = 0.1,
+			AtmoDensity = 0.36,
+			AtmoHaze = 1.8,
+			AtmoColor = Color3.fromRGB(130, 186, 232),
+			AtmoDecay = Color3.fromRGB(34, 58, 92),
+			Auras = { Highlight = true, LightCore = true, GyroRings = true, EnergyWings = true, CrownHalo = true, GroundSigil = true, Lightning = false, BodyTrail = true, HandTrails = true, OrbitShards = true, Shockwaves = true },
+			Particles = { Sparks = true, Snow = true, Stardust = true, EnergyOrbs = true, SpeedLines = true, Fire = false, Sakura = false, Mist = false, Electric = false, Nebula = false },
+		},
+		{
+			Id = "cyber",
+			Name = "Кибер-неон",
+			Desc = "Глубокая ночь, фуксия и яркий bloom",
+			Palette = "cyber",
+			Weather = "rain",
+			ClockTime = 0.8,
+			Brightness = 1.1,
+			Exposure = 0.25,
+			FogEnd = 300,
+			FogColor = Color3.fromRGB(24, 18, 48),
+			Ambient = Color3.fromRGB(46, 36, 86),
+			OutdoorAmbient = Color3.fromRGB(58, 44, 108),
+			Contrast = 0.24,
+			Saturation = 0.32,
+			LightBrightness = 0.0,
+			BloomIntensity = 1.15,
+			BloomSize = 32,
+			SunRays = 0.08,
+			AtmoDensity = 0.42,
+			AtmoHaze = 2.2,
+			AtmoColor = Color3.fromRGB(108, 68, 198),
+			AtmoDecay = Color3.fromRGB(18, 22, 54),
+			Auras = { Highlight = true, LightCore = true, GyroRings = true, EnergyWings = true, CrownHalo = false, GroundSigil = true, Lightning = true, BodyTrail = true, HandTrails = true, OrbitShards = true, Shockwaves = true },
+			Particles = { Sparks = true, Electric = true, Stardust = true, EnergyOrbs = true, SpeedLines = true, Fire = false, Sakura = false, Snow = false, Mist = false, Nebula = true },
+		},
+		{
+			Id = "crimson",
+			Name = "Кровавая луна",
+			Desc = "Алый закат, пламя и пепел в воздухе",
+			Palette = "crimson",
+			Weather = "ash",
+			ClockTime = 18.6,
+			Brightness = 1.4,
+			Exposure = 0.08,
+			FogEnd = 320,
+			FogColor = Color3.fromRGB(72, 20, 30),
+			Ambient = Color3.fromRGB(76, 30, 36),
+			OutdoorAmbient = Color3.fromRGB(112, 42, 48),
+			Contrast = 0.22,
+			Saturation = 0.24,
+			LightBrightness = -0.02,
+			BloomIntensity = 0.95,
+			BloomSize = 28,
+			SunRays = 0.22,
+			AtmoDensity = 0.44,
+			AtmoHaze = 2.0,
+			AtmoColor = Color3.fromRGB(186, 52, 68),
+			AtmoDecay = Color3.fromRGB(48, 14, 22),
+			Auras = { Highlight = true, LightCore = true, GyroRings = true, EnergyWings = true, CrownHalo = true, GroundSigil = true, Lightning = true, BodyTrail = true, HandTrails = true, OrbitShards = true, Shockwaves = true },
+			Particles = { Sparks = true, Fire = true, Mist = true, EnergyOrbs = true, SpeedLines = true, Sakura = false, Snow = false, Stardust = false, Electric = false, Nebula = false },
+		},
+		{
+			Id = "sunset",
+			Name = "Золотой закат",
+			Desc = "Тёплые лучи солнца и золотые искры",
+			Palette = "sunset",
+			Weather = "fireflies",
+			ClockTime = 17.7,
+			Brightness = 2.4,
+			Exposure = 0.18,
+			FogEnd = 520,
+			FogColor = Color3.fromRGB(224, 152, 92),
+			Ambient = Color3.fromRGB(112, 78, 56),
+			OutdoorAmbient = Color3.fromRGB(156, 108, 72),
+			Contrast = 0.16,
+			Saturation = 0.26,
+			LightBrightness = 0.04,
+			BloomIntensity = 0.78,
+			BloomSize = 26,
+			SunRays = 0.32,
+			AtmoDensity = 0.34,
+			AtmoHaze = 1.6,
+			AtmoColor = Color3.fromRGB(248, 184, 118),
+			AtmoDecay = Color3.fromRGB(118, 66, 48),
+			Auras = { Highlight = true, LightCore = true, GyroRings = true, EnergyWings = true, CrownHalo = true, GroundSigil = true, Lightning = false, BodyTrail = true, HandTrails = true, OrbitShards = true, Shockwaves = false },
+			Particles = { Sparks = true, Stardust = true, EnergyOrbs = true, Fire = false, Sakura = false, Snow = false, Mist = false, Electric = false, Nebula = false, SpeedLines = true },
+		},
+		{
+			Id = "sakura",
+			Name = "Сакура",
+			Desc = "Розовые лепестки и мягкий весенний вечер",
+			Palette = "sakura",
+			Weather = "sakura",
+			ClockTime = 17.1,
+			Brightness = 2.2,
+			Exposure = 0.16,
+			FogEnd = 480,
+			FogColor = Color3.fromRGB(228, 184, 206),
+			Ambient = Color3.fromRGB(118, 86, 106),
+			OutdoorAmbient = Color3.fromRGB(168, 126, 150),
+			Contrast = 0.1,
+			Saturation = 0.18,
+			LightBrightness = 0.05,
+			BloomIntensity = 0.65,
+			BloomSize = 22,
+			SunRays = 0.24,
+			AtmoDensity = 0.28,
+			AtmoHaze = 1.5,
+			AtmoColor = Color3.fromRGB(252, 204, 224),
+			AtmoDecay = Color3.fromRGB(142, 92, 132),
+			Auras = { Highlight = true, LightCore = true, GyroRings = true, EnergyWings = true, CrownHalo = true, GroundSigil = true, Lightning = false, BodyTrail = true, HandTrails = true, OrbitShards = true, Shockwaves = false },
+			Particles = { Sakura = true, Stardust = true, Sparks = true, EnergyOrbs = false, Fire = false, Snow = false, Mist = false, Electric = false, Nebula = false, SpeedLines = false },
+		},
+		{
+			Id = "aurora",
+			Name = "Северное сияние",
+			Desc = "Бирюзовое свечение ночи и звёздная пыль",
+			Palette = "aurora",
+			Weather = "fireflies",
+			ClockTime = 22.8,
+			Brightness = 1.5,
+			Exposure = 0.18,
+			FogEnd = 420,
+			FogColor = Color3.fromRGB(24, 62, 66),
+			Ambient = Color3.fromRGB(40, 82, 86),
+			OutdoorAmbient = Color3.fromRGB(58, 118, 114),
+			Contrast = 0.15,
+			Saturation = 0.22,
+			LightBrightness = 0.03,
+			BloomIntensity = 0.9,
+			BloomSize = 28,
+			SunRays = 0.12,
+			AtmoDensity = 0.36,
+			AtmoHaze = 1.7,
+			AtmoColor = Color3.fromRGB(98, 212, 198),
+			AtmoDecay = Color3.fromRGB(24, 48, 72),
+			Auras = { Highlight = true, LightCore = true, GyroRings = true, EnergyWings = true, CrownHalo = true, GroundSigil = true, Lightning = false, BodyTrail = true, HandTrails = true, OrbitShards = true, Shockwaves = true },
+			Particles = { Stardust = true, EnergyOrbs = true, Nebula = true, Sparks = true, Fire = false, Sakura = false, Snow = false, Mist = false, Electric = false, SpeedLines = false },
+		},
+		{
+			Id = "abyss",
+			Name = "Бездна",
+			Desc = "Глубокий синий мрак и плазменные кольца",
+			Palette = "abyss",
+			Weather = "rain",
+			ClockTime = 2.0,
+			Brightness = 0.9,
+			Exposure = 0.06,
+			FogEnd = 260,
+			FogColor = Color3.fromRGB(16, 28, 56),
+			Ambient = Color3.fromRGB(28, 46, 82),
+			OutdoorAmbient = Color3.fromRGB(36, 62, 108),
+			Contrast = 0.22,
+			Saturation = 0.2,
+			LightBrightness = -0.04,
+			BloomIntensity = 1.0,
+			BloomSize = 30,
+			SunRays = 0.04,
+			AtmoDensity = 0.46,
+			AtmoHaze = 2.4,
+			AtmoColor = Color3.fromRGB(58, 118, 206),
+			AtmoDecay = Color3.fromRGB(12, 20, 44),
+			Auras = { Highlight = true, LightCore = true, GyroRings = true, EnergyWings = false, CrownHalo = true, GroundSigil = true, Lightning = true, BodyTrail = true, HandTrails = true, OrbitShards = true, Shockwaves = true },
+			Particles = { Sparks = true, Mist = true, EnergyOrbs = true, Stardust = true, Fire = false, Sakura = false, Snow = false, Electric = true, Nebula = true, SpeedLines = true },
+		},
+		{
+			Id = "emerald",
+			Name = "Изумрудный лес",
+			Desc = "Спокойный нефрит и лесные светлячки",
+			Palette = "emerald",
+			Weather = "fireflies",
+			ClockTime = 16.4,
+			Brightness = 2.1,
+			Exposure = 0.1,
+			FogEnd = 460,
+			FogColor = Color3.fromRGB(82, 138, 118),
+			Ambient = Color3.fromRGB(56, 92, 78),
+			OutdoorAmbient = Color3.fromRGB(84, 132, 112),
+			Contrast = 0.12,
+			Saturation = 0.16,
+			LightBrightness = 0.02,
+			BloomIntensity = 0.62,
+			BloomSize = 20,
+			SunRays = 0.2,
+			AtmoDensity = 0.34,
+			AtmoHaze = 1.6,
+			AtmoColor = Color3.fromRGB(142, 212, 182),
+			AtmoDecay = Color3.fromRGB(48, 86, 72),
+			Auras = { Highlight = true, LightCore = true, GyroRings = true, EnergyWings = true, CrownHalo = false, GroundSigil = true, Lightning = false, BodyTrail = true, HandTrails = false, OrbitShards = true, Shockwaves = false },
+			Particles = { Stardust = true, EnergyOrbs = true, Mist = true, Sparks = false, Fire = false, Sakura = false, Snow = false, Electric = false, Nebula = false, SpeedLines = false },
+		},
+		{
+			Id = "solar",
+			Name = "Солнечный рай",
+			Desc = "Сияющее золото, нимб и мягкий свет",
+			Palette = "solar",
+			Weather = "none",
+			ClockTime = 11.5,
+			Brightness = 2.8,
+			Exposure = 0.22,
+			FogEnd = 700,
+			FogColor = Color3.fromRGB(246, 232, 198),
+			Ambient = Color3.fromRGB(142, 132, 112),
+			OutdoorAmbient = Color3.fromRGB(186, 174, 146),
+			Contrast = 0.12,
+			Saturation = 0.2,
+			LightBrightness = 0.05,
+			BloomIntensity = 0.85,
+			BloomSize = 28,
+			SunRays = 0.36,
+			AtmoDensity = 0.22,
+			AtmoHaze = 1.2,
+			AtmoColor = Color3.fromRGB(255, 240, 198),
+			AtmoDecay = Color3.fromRGB(178, 152, 108),
+			Auras = { Highlight = true, LightCore = true, GyroRings = true, EnergyWings = true, CrownHalo = true, GroundSigil = true, Lightning = false, BodyTrail = true, HandTrails = true, OrbitShards = true, Shockwaves = true },
+			Particles = { Sparks = true, Stardust = true, EnergyOrbs = true, Fire = false, Sakura = false, Snow = false, Mist = false, Electric = false, Nebula = false, SpeedLines = false },
+		},
+		{
+			Id = "storm",
+			Name = "Гроза",
+			Desc = "Ливень, синие дуги молний и сумерки",
+			Palette = "storm",
+			Weather = "rain",
+			ClockTime = 19.8,
+			Brightness = 1.2,
+			Exposure = 0.05,
+			FogEnd = 280,
+			FogColor = Color3.fromRGB(36, 44, 72),
+			Ambient = Color3.fromRGB(48, 56, 86),
+			OutdoorAmbient = Color3.fromRGB(64, 76, 116),
+			Contrast = 0.22,
+			Saturation = 0.14,
+			LightBrightness = -0.02,
+			BloomIntensity = 0.92,
+			BloomSize = 26,
+			SunRays = 0.06,
+			AtmoDensity = 0.44,
+			AtmoHaze = 2.1,
+			AtmoColor = Color3.fromRGB(112, 128, 198),
+			AtmoDecay = Color3.fromRGB(26, 32, 58),
+			Auras = { Highlight = true, LightCore = true, GyroRings = true, EnergyWings = false, CrownHalo = false, GroundSigil = true, Lightning = true, BodyTrail = true, HandTrails = true, OrbitShards = true, Shockwaves = true },
+			Particles = { Electric = true, Sparks = true, Mist = true, SpeedLines = true, Fire = false, Sakura = false, Snow = false, Stardust = false, EnergyOrbs = false, Nebula = false },
+		},
+		{
+			Id = "retro",
+			Name = "Ретровейв",
+			Desc = "Фуксия, фиолетовый горизонт и неоновые дуги",
+			Palette = "retro",
+			Weather = "none",
+			ClockTime = 18.9,
+			Brightness = 1.5,
+			Exposure = 0.2,
+			FogEnd = 420,
+			FogColor = Color3.fromRGB(122, 48, 134),
+			Ambient = Color3.fromRGB(84, 38, 96),
+			OutdoorAmbient = Color3.fromRGB(126, 56, 138),
+			Contrast = 0.24,
+			Saturation = 0.34,
+			LightBrightness = 0.02,
+			BloomIntensity = 1.1,
+			BloomSize = 32,
+			SunRays = 0.26,
+			AtmoDensity = 0.38,
+			AtmoHaze = 2.0,
+			AtmoColor = Color3.fromRGB(232, 108, 186),
+			AtmoDecay = Color3.fromRGB(64, 24, 98),
+			Auras = { Highlight = true, LightCore = true, GyroRings = true, EnergyWings = true, CrownHalo = true, GroundSigil = true, Lightning = false, BodyTrail = true, HandTrails = true, OrbitShards = true, Shockwaves = true },
+			Particles = { Stardust = true, Sparks = true, Nebula = true, EnergyOrbs = true, SpeedLines = true, Fire = false, Sakura = false, Snow = false, Mist = false, Electric = false },
+		},
+		{
+			Id = "silver",
+			Name = "Серебряный туман",
+			Desc = "Чистый монохром, мягкий свет и дымка",
+			Palette = "silver",
+			Weather = "snow",
+			ClockTime = 15.6,
+			Brightness = 2.0,
+			Exposure = 0.04,
+			FogEnd = 290,
+			FogColor = Color3.fromRGB(186, 194, 204),
+			Ambient = Color3.fromRGB(98, 104, 114),
+			OutdoorAmbient = Color3.fromRGB(142, 148, 158),
+			Contrast = 0.14,
+			Saturation = -0.45,
+			LightBrightness = 0.01,
+			BloomIntensity = 0.55,
+			BloomSize = 20,
+			SunRays = 0.14,
+			AtmoDensity = 0.45,
+			AtmoHaze = 2.2,
+			AtmoColor = Color3.fromRGB(214, 220, 228),
+			AtmoDecay = Color3.fromRGB(118, 126, 138),
+			Auras = { Highlight = true, LightCore = true, GyroRings = true, EnergyWings = true, CrownHalo = true, GroundSigil = true, Lightning = false, BodyTrail = true, HandTrails = true, OrbitShards = true, Shockwaves = false },
+			Particles = { Mist = true, Snow = true, Stardust = true, Sparks = false, Fire = false, Sakura = false, EnergyOrbs = false, Electric = false, Nebula = false, SpeedLines = false },
+		},
+		{
+			Id = "amethyst",
+			Name = "Аметистовый храм",
+			Desc = "Сиреневая дымка, кристальная мандала и светлячки",
+			Palette = "amethyst",
+			Weather = "fireflies",
+			ClockTime = 20.6,
+			Brightness = 1.65,
+			Exposure = 0.14,
+			FogEnd = 340,
+			FogColor = Color3.fromRGB(58, 38, 86),
+			Ambient = Color3.fromRGB(64, 42, 92),
+			OutdoorAmbient = Color3.fromRGB(92, 62, 132),
+			Contrast = 0.2,
+			Saturation = 0.24,
+			LightBrightness = 0.03,
+			BloomIntensity = 0.96,
+			BloomSize = 28,
+			SunRays = 0.16,
+			AtmoDensity = 0.36,
+			AtmoHaze = 1.8,
+			AtmoColor = Color3.fromRGB(178, 136, 232),
+			AtmoDecay = Color3.fromRGB(42, 24, 72),
+			Auras = { Highlight = true, LightCore = true, GyroRings = true, EnergyWings = true, CrownHalo = true, GroundSigil = true, Lightning = false, BodyTrail = true, HandTrails = true, OrbitShards = true, Shockwaves = true, BackMandala = true, SkyPillar = false, WristRings = true, EnergyHelix = true, GhostTrail = false, Footsteps = true },
+			Particles = { Stardust = true, EnergyOrbs = true, Nebula = true, Sparks = true, SpeedLines = true, Fire = false, Sakura = false, Snow = false, Mist = false, Electric = false },
+		},
+		{
+			Id = "inferno",
+			Name = "Пепел и магма",
+			Desc = "Огненные разряды, пепел в воздухе и жар",
+			Palette = "inferno",
+			Weather = "ash",
+			ClockTime = 18.6,
+			Brightness = 1.55,
+			Exposure = 0.12,
+			FogEnd = 310,
+			FogColor = Color3.fromRGB(88, 34, 24),
+			Ambient = Color3.fromRGB(92, 36, 26),
+			OutdoorAmbient = Color3.fromRGB(122, 48, 30),
+			Contrast = 0.26,
+			Saturation = 0.28,
+			LightBrightness = 0.02,
+			BloomIntensity = 1.12,
+			BloomSize = 30,
+			SunRays = 0.18,
+			AtmoDensity = 0.42,
+			AtmoHaze = 2.0,
+			AtmoColor = Color3.fromRGB(238, 118, 64),
+			AtmoDecay = Color3.fromRGB(68, 22, 18),
+			Auras = { Highlight = true, LightCore = true, GyroRings = true, EnergyWings = true, CrownHalo = false, GroundSigil = true, Lightning = true, BodyTrail = true, HandTrails = true, OrbitShards = true, Shockwaves = true, BackMandala = true, SkyPillar = true, WristRings = true, EnergyHelix = true, GhostTrail = true, Footsteps = true },
+			Particles = { Fire = true, Sparks = true, Mist = true, Electric = true, SpeedLines = true, Sakura = false, Snow = false, Stardust = false, EnergyOrbs = false, Nebula = false },
+		},
+		{
+			Id = "toxic",
+			Name = "Неоновый реактор",
+			Desc = "Яркий лайм, контрастная ночь и дуги",
+			Palette = "toxic",
+			Weather = "rain",
+			ClockTime = 22.8,
+			Brightness = 1.2,
+			Exposure = 0.08,
+			FogEnd = 290,
+			FogColor = Color3.fromRGB(24, 52, 34),
+			Ambient = Color3.fromRGB(32, 68, 42),
+			OutdoorAmbient = Color3.fromRGB(48, 96, 58),
+			Contrast = 0.28,
+			Saturation = 0.32,
+			LightBrightness = 0.0,
+			BloomIntensity = 1.05,
+			BloomSize = 28,
+			SunRays = 0.08,
+			AtmoDensity = 0.38,
+			AtmoHaze = 1.8,
+			AtmoColor = Color3.fromRGB(92, 224, 128),
+			AtmoDecay = Color3.fromRGB(16, 38, 24),
+			Auras = { Highlight = true, LightCore = true, GyroRings = true, EnergyWings = false, CrownHalo = false, GroundSigil = true, Lightning = true, BodyTrail = true, HandTrails = true, OrbitShards = true, Shockwaves = true, BackMandala = true, SkyPillar = false, WristRings = true, EnergyHelix = true, GhostTrail = true, Footsteps = true },
+			Particles = { Electric = true, Sparks = true, EnergyOrbs = true, Mist = true, SpeedLines = true, Fire = false, Sakura = false, Snow = false, Stardust = false, Nebula = false },
+		},
+		{
+			Id = "obsidian_gold",
+			Name = "Императорское золото",
+			Desc = "Чёрный мрамор, бронзовые кольца и нимб",
+			Palette = "obsidian_gold",
+			Weather = "fireflies",
+			ClockTime = 19.6,
+			Brightness = 1.45,
+			Exposure = 0.1,
+			FogEnd = 380,
+			FogColor = Color3.fromRGB(42, 34, 24),
+			Ambient = Color3.fromRGB(58, 46, 34),
+			OutdoorAmbient = Color3.fromRGB(82, 66, 46),
+			Contrast = 0.24,
+			Saturation = 0.08,
+			LightBrightness = 0.02,
+			BloomIntensity = 0.88,
+			BloomSize = 26,
+			SunRays = 0.22,
+			AtmoDensity = 0.34,
+			AtmoHaze = 1.6,
+			AtmoColor = Color3.fromRGB(218, 178, 108),
+			AtmoDecay = Color3.fromRGB(36, 28, 20),
+			Auras = { Highlight = true, LightCore = true, GyroRings = true, EnergyWings = true, CrownHalo = true, GroundSigil = true, Lightning = false, BodyTrail = true, HandTrails = true, OrbitShards = true, Shockwaves = true, BackMandala = true, SkyPillar = true, WristRings = true, EnergyHelix = false, GhostTrail = false, Footsteps = true },
+			Particles = { Stardust = true, Sparks = true, EnergyOrbs = true, SpeedLines = true, Fire = false, Sakura = false, Snow = false, Mist = false, Electric = false, Nebula = false },
+		},
+		{
+			Id = "jade",
+			Name = "Нефритовый сад",
+			Desc = "Бирюзовая дымка, мягкое свечение и покой",
+			Palette = "jade",
+			Weather = "sakura",
+			ClockTime = 16.4,
+			Brightness = 2.05,
+			Exposure = 0.08,
+			FogEnd = 420,
+			FogColor = Color3.fromRGB(118, 186, 176),
+			Ambient = Color3.fromRGB(68, 118, 110),
+			OutdoorAmbient = Color3.fromRGB(98, 152, 144),
+			Contrast = 0.14,
+			Saturation = 0.16,
+			LightBrightness = 0.02,
+			BloomIntensity = 0.65,
+			BloomSize = 22,
+			SunRays = 0.2,
+			AtmoDensity = 0.36,
+			AtmoHaze = 1.9,
+			AtmoColor = Color3.fromRGB(162, 232, 222),
+			AtmoDecay = Color3.fromRGB(68, 124, 118),
+			Auras = { Highlight = true, LightCore = true, GyroRings = true, EnergyWings = true, CrownHalo = true, GroundSigil = true, Lightning = false, BodyTrail = true, HandTrails = true, OrbitShards = true, Shockwaves = false, BackMandala = true, SkyPillar = false, WristRings = true, EnergyHelix = true, GhostTrail = false, Footsteps = true },
+			Particles = { Stardust = true, Mist = true, EnergyOrbs = true, Sparks = false, Fire = false, Sakura = true, Snow = false, Electric = false, Nebula = false, SpeedLines = false },
+		},
+		{
+			Id = "void",
+			Name = "Бездна пустоты",
+			Desc = "Чёрный горизонт, звёздная пыль и портал",
+			Palette = "void",
+			Weather = "none",
+			ClockTime = 1.2,
+			Brightness = 1.0,
+			Exposure = 0.04,
+			FogEnd = 260,
+			FogColor = Color3.fromRGB(20, 14, 34),
+			Ambient = Color3.fromRGB(38, 28, 62),
+			OutdoorAmbient = Color3.fromRGB(48, 36, 78),
+			Contrast = 0.3,
+			Saturation = 0.22,
+			LightBrightness = -0.04,
+			BloomIntensity = 1.05,
+			BloomSize = 30,
+			SunRays = 0.04,
+			AtmoDensity = 0.46,
+			AtmoHaze = 2.1,
+			AtmoColor = Color3.fromRGB(116, 76, 198),
+			AtmoDecay = Color3.fromRGB(12, 8, 24),
+			Auras = { Highlight = true, LightCore = true, GyroRings = true, EnergyWings = true, CrownHalo = true, GroundSigil = true, Lightning = true, BodyTrail = true, HandTrails = true, OrbitShards = true, Shockwaves = true, BackMandala = true, SkyPillar = true, WristRings = true, EnergyHelix = true, GhostTrail = true, Footsteps = true },
+			Particles = { Nebula = true, Stardust = true, EnergyOrbs = true, Electric = true, SpeedLines = true, Sparks = false, Fire = false, Sakura = false, Snow = false, Mist = true },
+		},
+		{
+			Id = "valkyrie",
+			Name = "Небесная валькирия",
+			Desc = "Белые лучи солнца, золотые крылья и нимб",
+			Palette = "valkyrie",
+			Weather = "fireflies",
+			ClockTime = 10.4,
+			Brightness = 2.4,
+			Exposure = 0.16,
+			FogEnd = 520,
+			FogColor = Color3.fromRGB(246, 238, 212),
+			Ambient = Color3.fromRGB(132, 122, 98),
+			OutdoorAmbient = Color3.fromRGB(178, 166, 134),
+			Contrast = 0.16,
+			Saturation = 0.14,
+			LightBrightness = 0.05,
+			BloomIntensity = 0.92,
+			BloomSize = 26,
+			SunRays = 0.38,
+			AtmoDensity = 0.26,
+			AtmoHaze = 1.3,
+			AtmoColor = Color3.fromRGB(255, 248, 224),
+			AtmoDecay = Color3.fromRGB(196, 178, 128),
+			Auras = { Highlight = true, LightCore = true, GyroRings = true, EnergyWings = true, CrownHalo = true, GroundSigil = true, Lightning = false, BodyTrail = true, HandTrails = true, OrbitShards = true, Shockwaves = true, BackMandala = true, SkyPillar = true, WristRings = true, EnergyHelix = true, GhostTrail = false, Footsteps = true },
+			Particles = { Stardust = true, Sparks = true, EnergyOrbs = true, SpeedLines = true, Fire = false, Sakura = false, Snow = false, Mist = false, Electric = false, Nebula = false },
+		},
+		{
+			Id = "pastel",
+			Name = "Пастельное утро",
+			Desc = "Нежный закатный воздух, лаванда и сакура",
+			Palette = "pastel",
+			Weather = "sakura",
+			ClockTime = 6.9,
+			Brightness = 2.15,
+			Exposure = 0.12,
+			FogEnd = 460,
+			FogColor = Color3.fromRGB(232, 206, 242),
+			Ambient = Color3.fromRGB(118, 98, 132),
+			OutdoorAmbient = Color3.fromRGB(162, 136, 176),
+			Contrast = 0.12,
+			Saturation = 0.2,
+			LightBrightness = 0.04,
+			BloomIntensity = 0.78,
+			BloomSize = 24,
+			SunRays = 0.24,
+			AtmoDensity = 0.32,
+			AtmoHaze = 1.6,
+			AtmoColor = Color3.fromRGB(246, 212, 248),
+			AtmoDecay = Color3.fromRGB(162, 132, 198),
+			Auras = { Highlight = true, LightCore = true, GyroRings = true, EnergyWings = true, CrownHalo = true, GroundSigil = true, Lightning = false, BodyTrail = true, HandTrails = true, OrbitShards = true, Shockwaves = false, BackMandala = true, SkyPillar = false, WristRings = true, EnergyHelix = true, GhostTrail = false, Footsteps = true },
+			Particles = { Sakura = true, Stardust = true, EnergyOrbs = true, Nebula = true, SpeedLines = false, Sparks = true, Fire = false, Snow = false, Mist = false, Electric = false },
+		},
+	}
+
+	Data.AuraItems = {
+		{ Key = "Highlight", Name = "Highlight аура", Desc = "Мягкая заливка и чёткий контур персонажа" },
+		{ Key = "LightCore", Name = "Световое ядро", Desc = "Локальный PointLight, подсвечивает пол рядом" },
+		{ Key = "GyroRings", Name = "Гиро-кольца (3D)", Desc = "3 плавных 16-узловых вращающихся кольца" },
+		{ Key = "EnergyWings", Name = "Крылья энергии", Desc = "Анимированные парные крылья за спиной" },
+		{ Key = "BackMandala", Name = "Мандала за спиной", Desc = "Вращающийся круг с гексаграммой" },
+		{ Key = "CrownHalo", Name = "Корона и нимб", Desc = "Парящее двойное кольцо и лучи над головой" },
+		{ Key = "GroundSigil", Name = "Рунический круг", Desc = "Светящийся узор под ногами с лучами" },
+		{ Key = "SkyPillar", Name = "Небесный столб света", Desc = "Луч энергии вверх из центра круга" },
+		{ Key = "EnergyHelix", Name = "Двойная спираль", Desc = "Парные ДНК-нити, обвивающие героя" },
+		{ Key = "WristRings", Name = "Браслеты на руках", Desc = "Орбитальные мини-кольца на запястьях" },
+		{ Key = "OrbitShards", Name = "Кристаллы-спутники", Desc = "6 неоновых осколков со шлейфами" },
+		{ Key = "Lightning", Name = "Электрические дуги", Desc = "Ломаные разряды вокруг корпуса" },
+		{ Key = "BodyTrail", Name = "Шлейф тела", Desc = "Широкая световая лента при движении" },
+		{ Key = "HandTrails", Name = "Ленты на руках", Desc = "Два тонких следа от кистей персонажа" },
+		{ Key = "Footsteps", Name = "Неоновые шаги", Desc = "Расширяющиеся кольца под ногами при беге" },
+		{ Key = "GhostTrail", Name = "Эхо-силуэты", Desc = "Призрачные неоновые копии при беге" },
+		{ Key = "Shockwaves", Name = "Пульс-волны", Desc = "Расширяющиеся кольца у земли" },
+	}
+
+	Data.ColorTargets = {
+		{ Key = "Primary", Name = "Основной" },
+		{ Key = "Secondary", Name = "Вторичный" },
+		{ Key = "HighlightFill", Name = "Заливка" },
+		{ Key = "HighlightOutline", Name = "Контур" },
+		{ Key = "Tint", Name = "Тинт мира" },
+	}
+
+	Data.ParticleItems = {
+		{ Key = "Sparks", Name = "Искры ауры", Desc = "Яркие восходящие вспышки света" },
+		{ Key = "Stardust", Name = "Звёздная пыль", Desc = "Мягкое мерцание вокруг героя" },
+		{ Key = "EnergyOrbs", Name = "Энерго-сферы", Desc = "Парящие плавные шары света" },
+		{ Key = "Fire", Name = "Огненный поток", Desc = "Горячие языки пламени снизу" },
+		{ Key = "Sakura", Name = "Лепестки сакуры", Desc = "Плавное кружение розовых частиц" },
+		{ Key = "Snow", Name = "Снежинки", Desc = "Нежные падающие снежные блики" },
+		{ Key = "Mist", Name = "Теневая дымка", Desc = "Низкий плотный туман у ног" },
+		{ Key = "Electric", Name = "Искры молнии", Desc = "Быстрые резкие разряды вокруг" },
+		{ Key = "Nebula", Name = "Туманность", Desc = "Широкие мягкие космические облака" },
+		{ Key = "SpeedLines", Name = "Поток скорости", Desc = "Усиливается при быстром беге" },
+	}
+
+	Data.WeatherModes = {
+		{ Id = "none", Name = "Нет" },
+		{ Id = "rain", Name = "Дождь" },
+		{ Id = "snow", Name = "Снег" },
+		{ Id = "sakura", Name = "Сакура" },
+		{ Id = "ash", Name = "Пепел" },
+		{ Id = "fireflies", Name = "Светлячки" },
+	}
+
+	Data.SliderDefs = {
+		{ Group = "Tuning", Key = "OrbitSpeed", Name = "Скорость орбиты", Min = 0.2, Max = 5.0, Step = 0.1, Dec = 1, Suffix = "x" },
+		{ Group = "Tuning", Key = "OrbitRadius", Name = "Радиус колец", Min = 1.8, Max = 6.0, Step = 0.1, Dec = 1, Suffix = " м" },
+		{ Group = "Tuning", Key = "BeamWidth", Name = "Толщина лучей", Min = 0.04, Max = 0.5, Step = 0.02, Dec = 2, Suffix = "" },
+		{ Group = "Tuning", Key = "WingSpan", Name = "Размах крыльев", Min = 0.6, Max = 1.8, Step = 0.05, Dec = 2, Suffix = "x" },
+		{ Group = "Tuning", Key = "WingSpeed", Name = "Скорость взмахов", Min = 0.4, Max = 3.5, Step = 0.1, Dec = 1, Suffix = "x" },
+		{ Group = "Tuning", Key = "ParticleRate", Name = "Плотность частиц", Min = 4, Max = 60, Step = 1, Dec = 0, Suffix = "/с" },
+		{ Group = "Tuning", Key = "ParticleSize", Name = "Размер частиц", Min = 0.1, Max = 1.2, Step = 0.05, Dec = 2, Suffix = "" },
+		{ Group = "Tuning", Key = "LightBrightness", Name = "Яркость ауры", Min = 0, Max = 5, Step = 0.2, Dec = 1, Suffix = "" },
+		{ Group = "Lighting", Key = "BloomIntensity", Name = "Сила свечения (Bloom)", Min = 0, Max = 1.8, Step = 0.05, Dec = 2, Suffix = "" },
+		{ Group = "Lighting", Key = "ClockTime", Name = "Время суток", Min = 0, Max = 24, Step = 0.25, Dec = 1, Suffix = " ч" },
+		{ Group = "Camera", Key = "FOV", Name = "Угол обзора (FOV)", Min = 50, Max = 100, Step = 1, Dec = 0, Suffix = "°" },
+		{ Group = "Tuning", Key = "HudOpacity", Name = "Прозрачность меню", Min = 0, Max = 0.55, Step = 0.02, Dec = 2, Suffix = "" },
+	}
+
+	function Data.FindById(list, id)
+		for _, item in ipairs(list) do
+			if item.Id == id then return item end
+		end
+		return list[1]
+	end
+
+	function Data.GetUiTheme()
+		return Data.FindById(Data.UiThemes, Core.State.ActiveUiTheme)
+	end
+end
+
+-- ============================================================================
+-- МОДУЛЬ 3: 3D ВИЗУАЛЬНЫЕ ЭФФЕКТЫ ПЕРСОНАЖА (КОЛЬЦА, КРЫЛЬЯ, НИМБ, РУНЫ, ДУГИ)
+-- Плавные 16-узловые кольца без углов, крылья, корона, осколки, молнии, волны
+-- ============================================================================
+
+do
+	FX.Folder = nil
+	FX.Highlight = nil
+	FX.PointLight = nil
+	FX.BodyTrail = nil
+	FX.LeftTrail = nil
+	FX.RightTrail = nil
+	FX.TempInstances = {}
+
+	FX.GyroRings = {}
+	FX.Wings = { Left = {}, Right = {}, CoreL = nil, CoreR = nil }
+	FX.Crown = { Nodes = {}, Beams = {}, Spikes = {} }
+	FX.Sigil = { OuterNodes = {}, OuterBeams = {}, InnerNodes = {}, InnerBeams = {}, Spokes = {} }
+	FX.Shards = {}
+	FX.Lightning = {}
+	FX.Shockwaves = {}
+	FX.Particles = {}
+	FX.ParticleAtt = nil
+	FX.LastGroundY = nil
+	FX.ShockTimer = 0
+	FX.BoltTimer = 0
+
+	local function makeAnchor(parent, name, size, color, material, trans)
+		local p = Core.New("Part", {
+			Name = name or (Core.TAG .. "_Anchor"),
+			Size = size or Vector3.new(0.14, 0.14, 0.14),
+			Transparency = trans ~= nil and trans or 1,
+			Color = color or Core.State.Colors.Primary,
+			Material = material or Enum.Material.Neon,
+			Anchored = true,
+			CanCollide = false,
+			CanTouch = false,
+			CanQuery = false,
+			CastShadow = false,
+		}, parent)
+		return p
+	end
+
+	local function makeBeam(parent, att0, att1, color0, color1, w0, w1, trans, glow, segs, c0, c1)
+		local b = Core.New("Beam", {
+			Attachment0 = att0,
+			Attachment1 = att1,
+			Color = ColorSequence.new(color0 or Core.State.Colors.Primary, color1 or color0 or Core.State.Colors.Secondary),
+			Width0 = w0 or 0.12,
+			Width1 = w1 or w0 or 0.12,
+			LightEmission = glow ~= nil and glow or 0.92,
+			LightInfluence = 0,
+			FaceCamera = true,
+			Segments = segs or 8,
+			CurveSize0 = c0 or 0,
+			CurveSize1 = c1 or 0,
+			Transparency = NumberSequence.new(trans or 0.2),
+		}, parent)
+		return b
+	end
+
+	local function ensureFolder()
+		if FX.Folder and FX.Folder.Parent then
+			return FX.Folder
+		end
+		Core.SafeDestroyByName(Workspace, Core.ORBIT_NAME)
+		FX.Folder = Core.New("Folder", { Name = Core.ORBIT_NAME }, Workspace)
+		return FX.Folder
+	end
+
+	function FX.ClearAll()
+		for _, inst in ipairs(FX.TempInstances) do
+			Core.SafeDestroy(inst)
+		end
+		FX.TempInstances = {}
+		Core.SafeDestroy(FX.Highlight)
+		FX.Highlight = nil
+		Core.SafeDestroy(FX.PointLight)
+		FX.PointLight = nil
+		Core.SafeDestroy(FX.BodyTrail)
+		FX.BodyTrail = nil
+		Core.SafeDestroy(FX.LeftTrail)
+		FX.LeftTrail = nil
+		Core.SafeDestroy(FX.RightTrail)
+		FX.RightTrail = nil
+		Core.SafeDestroy(FX.ParticleAtt)
+		FX.ParticleAtt = nil
+		FX.Particles = {}
+		Core.SafeDestroy(FX.Folder)
+		FX.Folder = nil
+		FX.GyroRings = {}
+		FX.Wings = { Left = {}, Right = {}, CoreL = nil, CoreR = nil }
+		FX.Crown = { Nodes = {}, Beams = {}, Spikes = {} }
+		FX.Sigil = { OuterNodes = {}, OuterBeams = {}, InnerNodes = {}, InnerBeams = {}, Spokes = {} }
+		FX.Shards = {}
+		FX.Lightning = {}
+		FX.Shockwaves = {}
+		if FX.ClearExtras then
+			FX.ClearExtras()
+		end
+	end
+
+	function FX.BuildHighlight(char)
+		Core.SafeDestroy(FX.Highlight)
+		FX.Highlight = nil
+		pcall(function()
+			local hl = Core.New("Highlight", {
+				Name = Core.HL_NAME,
+				Adornee = char,
+				DepthMode = Enum.HighlightDepthMode.Occluded,
+				FillColor = Core.State.Colors.HighlightFill,
+				OutlineColor = Core.State.Colors.HighlightOutline,
+				FillTransparency = Core.State.Tuning.HighlightFillT,
+				OutlineTransparency = Core.State.Tuning.HighlightOutlineT,
+				Enabled = Core.State.Auras.Highlight,
+			}, char)
+			FX.Highlight = hl
+		end)
+	end
+
+	function FX.BuildLightCore(root)
+		Core.SafeDestroy(FX.PointLight)
+		FX.PointLight = nil
+		pcall(function()
+			local pl = Core.New("PointLight", {
+				Name = Core.LIGHT_NAME,
+				Color = Core.State.Colors.Primary,
+				Brightness = Core.State.Tuning.LightBrightness,
+				Range = Core.State.Tuning.LightRange,
+				Shadows = false,
+				Enabled = Core.State.Auras.LightCore,
+			}, root)
+			FX.PointLight = pl
+		end)
+	end
+
+	function FX.BuildTrails(root, leftHand, rightHand)
+		pcall(function()
+			local a0 = Core.New("Attachment", {
+				Name = Core.ATT_PREFIX .. "BodyTop",
+				Position = Vector3.new(0, 1.35, 0),
+			}, root)
+			local a1 = Core.New("Attachment", {
+				Name = Core.ATT_PREFIX .. "BodyBot",
+				Position = Vector3.new(0, -1.35, 0),
+			}, root)
+			table.insert(FX.TempInstances, a0)
+			table.insert(FX.TempInstances, a1)
+
+			local tr = Core.New("Trail", {
+				Name = Core.TRAIL_NAME .. "_Body",
+				Attachment0 = a0,
+				Attachment1 = a1,
+				Color = ColorSequence.new(Core.State.Colors.TrailStart, Core.State.Colors.TrailEnd),
+				Lifetime = Core.State.Tuning.TrailLifetime,
+				MinLength = 0.08,
+				LightEmission = Core.State.Tuning.TrailEmission,
+				LightInfluence = 0,
+				FaceCamera = true,
+				Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.25),
+					NumberSequenceKeypoint.new(1, 1),
+				}),
+				Enabled = Core.State.Auras.BodyTrail,
+			}, root)
+			FX.BodyTrail = tr
+		end)
+
+		local function attachLimbTrail(limb, label)
+			if not limb or not limb:IsA("BasePart") then return nil end
+			local ok, trail = pcall(function()
+				local h = limb.Size.Y * 0.45
+				local la = Core.New("Attachment", {
+					Name = Core.ATT_PREFIX .. label .. "0",
+					Position = Vector3.new(0, h, 0),
+				}, limb)
+				local lb = Core.New("Attachment", {
+					Name = Core.ATT_PREFIX .. label .. "1",
+					Position = Vector3.new(0, -h, 0),
+				}, limb)
+				table.insert(FX.TempInstances, la)
+				table.insert(FX.TempInstances, lb)
+				return Core.New("Trail", {
+					Name = Core.TRAIL_NAME .. "_" .. label,
+					Attachment0 = la,
+					Attachment1 = lb,
+					Color = ColorSequence.new(Core.State.Colors.Secondary, Core.State.Colors.TrailEnd),
+					Lifetime = Core.State.Tuning.TrailLifetime * 0.72,
+					MinLength = 0.06,
+					LightEmission = 0.9,
+					LightInfluence = 0,
+					FaceCamera = true,
+					WidthScale = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 0.8),
+						NumberSequenceKeypoint.new(1, 0),
+					}),
+					Transparency = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 0.35),
+						NumberSequenceKeypoint.new(1, 1),
+					}),
+					Enabled = Core.State.Auras.HandTrails,
+				}, limb)
+			end)
+			if ok then return trail end
+			return nil
+		end
+
+		FX.LeftTrail = attachLimbTrail(leftHand, "LeftHand")
+		FX.RightTrail = attachLimbTrail(rightHand, "RightHand")
+	end
+
+	-- 3 плавных гироскопических 3D-кольца по 16 узлов (идеальная окружность без ромба!)
+	function FX.BuildGyroRings()
+		local folder = ensureFolder()
+		local ringConfigs = {
+			{ TiltX = 0.22, TiltZ = 0.14, SpeedMult = 1.0, RadiusMult = 1.0, WidthMult = 1.0, UseSecondary = false, Nodes = 16 },
+			{ TiltX = -0.58, TiltZ = 0.42, SpeedMult = -0.78, RadiusMult = 1.18, WidthMult = 0.75, UseSecondary = true, Nodes = 16 },
+			{ TiltX = 0.72, TiltZ = -0.52, SpeedMult = 0.56, RadiusMult = 0.86, WidthMult = 0.65, UseSecondary = false, Nodes = 12 },
+		}
+
+		for rIdx, cfg in ipairs(ringConfigs) do
+			local nodes = {}
+			local atts = {}
+			local beams = {}
+			local col = cfg.UseSecondary and Core.State.Colors.Secondary or Core.State.Colors.Primary
+			local col2 = cfg.UseSecondary and Core.State.Colors.Primary or Core.State.Colors.Secondary
+
+			for i = 1, cfg.Nodes do
+				local part = makeAnchor(folder, Core.TAG .. "_Gyro" .. tostring(rIdx) .. "_" .. tostring(i))
+				local att = Core.New("Attachment", {}, part)
+				table.insert(nodes, part)
+				table.insert(atts, att)
+			end
+
+			for i = 1, cfg.Nodes do
+				local nxt = (i % cfg.Nodes) + 1
+				local w = Core.State.Tuning.BeamWidth * cfg.WidthMult
+				local b = makeBeam(folder, atts[i], atts[nxt], col, col2, w, w, Core.State.Tuning.BeamTransparency, 0.92, 4, 0, 0)
+				b.Enabled = Core.State.Auras.GyroRings
+				table.insert(beams, b)
+			end
+
+			-- 2 ярких жемчужины-спутника на кольце
+			local orbs = {}
+			for oIdx = 1, 2 do
+				local orb = makeAnchor(folder, Core.TAG .. "_GyroOrb" .. tostring(rIdx) .. "_" .. tostring(oIdx), Vector3.new(0.28, 0.28, 0.28), col2, Enum.Material.Neon, Core.State.Auras.GyroRings and 0.1 or 1)
+				Core.New("SpecialMesh", { MeshType = Enum.MeshType.Sphere }, orb)
+				table.insert(orbs, orb)
+			end
+
+			table.insert(FX.GyroRings, {
+				Config = cfg,
+				Nodes = nodes,
+				Beams = beams,
+				Orbs = orbs,
+				Angle = rIdx * 1.1,
+			})
+		end
+	end
+
+	-- Анимированные парные крылья энергии (по 6 изогнутых перьев-лучей на сторону)
+	function FX.BuildEnergyWings()
+		local folder = ensureFolder()
+		local featherCount = 6
+
+		local function buildSide(sideSign, label)
+			local corePart = makeAnchor(folder, Core.TAG .. "_WingCore" .. label)
+			local coreAtt = Core.New("Attachment", {}, corePart)
+			local list = {}
+
+			for i = 1, featherCount do
+				local t = (i - 1) / (featherCount - 1)
+				local tip = makeAnchor(folder, Core.TAG .. "_WingTip" .. label .. tostring(i))
+				local tipAtt = Core.New("Attachment", {}, tip)
+				local w0 = (0.34 - t * 0.14) * Core.State.Tuning.WingSpan
+				local w1 = 0.04
+				local c0 = (i % 2 == 0) and Core.State.Colors.Secondary or Core.State.Colors.Primary
+				local c1 = Core.State.Colors.HighlightOutline
+				local beam = makeBeam(folder, coreAtt, tipAtt, c0, c1, w0, w1, 0.18, 0.95, 10, 0.9 * sideSign, -0.55 * sideSign)
+				beam.Enabled = Core.State.Auras.EnergyWings
+
+				-- Вторая более тонкая внешняя нить пера для объёма
+				local glowBeam = makeBeam(folder, coreAtt, tipAtt, Core.State.Colors.Primary, Core.State.Colors.Secondary, w0 * 1.7, 0.02, 0.58, 0.98, 8, 1.05 * sideSign, -0.7 * sideSign)
+				glowBeam.Enabled = Core.State.Auras.EnergyWings
+
+				table.insert(list, {
+					Index = i,
+					Ratio = t,
+					Tip = tip,
+					Beam = beam,
+					Glow = glowBeam,
+					Length = (3.8 - t * 1.45),
+					SpreadY = (2.6 - t * 3.15),
+					CurveZ = (0.55 + t * 0.45),
+				})
+			end
+
+			return corePart, list
+		end
+
+		FX.Wings.CoreL, FX.Wings.Left = buildSide(-1, "L")
+		FX.Wings.CoreR, FX.Wings.Right = buildSide(1, "R")
+	end
+
+	-- Парящая корона и двойной нимб над головой
+	function FX.BuildCrownHalo()
+		local folder = ensureFolder()
+		local nCount = 12
+		local atts = {}
+		for i = 1, nCount do
+			local p = makeAnchor(folder, Core.TAG .. "_Crown" .. tostring(i))
+			local a = Core.New("Attachment", {}, p)
+			table.insert(FX.Crown.Nodes, p)
+			table.insert(atts, a)
+		end
+
+		for i = 1, nCount do
+			local nxt = (i % nCount) + 1
+			local b = makeBeam(folder, atts[i], atts[nxt], Core.State.Colors.HighlightOutline, Core.State.Colors.Primary, 0.09, 0.09, 0.12, 0.98, 4, 0, 0)
+			b.Enabled = Core.State.Auras.CrownHalo
+			table.insert(FX.Crown.Beams, b)
+		end
+
+		-- 6 вертикальных световых пик (корона)
+		for i = 1, 6 do
+			local idx = ((i - 1) * 2) + 1
+			local baseP = FX.Crown.Nodes[idx]
+			local tipP = makeAnchor(folder, Core.TAG .. "_CrownTip" .. tostring(i))
+			local a0 = Core.New("Attachment", {}, baseP)
+			local a1 = Core.New("Attachment", {}, tipP)
+			local sp = makeBeam(folder, a0, a1, Core.State.Colors.Secondary, Core.State.Colors.HighlightOutline, 0.12, 0.01, 0.15, 0.98, 3, 0, 0)
+			sp.Enabled = Core.State.Auras.CrownHalo
+			table.insert(FX.Crown.Spikes, { Base = baseP, Tip = tipP, Beam = sp, Index = idx })
+		end
+	end
+
+	-- Вращающийся рунический круг под ногами (внешнее кольцо + внутреннее + 8 лучей)
+	function FX.BuildGroundSigil()
+		local folder = ensureFolder()
+		local outerCount = 16
+		local outerAtts = {}
+		for i = 1, outerCount do
+			local p = makeAnchor(folder, Core.TAG .. "_SigilOut" .. tostring(i))
+			local a = Core.New("Attachment", {}, p)
+			table.insert(FX.Sigil.OuterNodes, p)
+			table.insert(outerAtts, a)
+		end
+		for i = 1, outerCount do
+			local nxt = (i % outerCount) + 1
+			local b = makeBeam(folder, outerAtts[i], outerAtts[nxt], Core.State.Colors.Primary, Core.State.Colors.Secondary, 0.14, 0.14, 0.18, 0.92, 3, 0, 0)
+			b.Enabled = Core.State.Auras.GroundSigil
+			table.insert(FX.Sigil.OuterBeams, b)
+		end
+
+		local innerCount = 8
+		local innerAtts = {}
+		for i = 1, innerCount do
+			local p = makeAnchor(folder, Core.TAG .. "_SigilIn" .. tostring(i))
+			local a = Core.New("Attachment", {}, p)
+			table.insert(FX.Sigil.InnerNodes, p)
+			table.insert(innerAtts, a)
+		end
+		for i = 1, innerCount do
+			local nxt = (i % innerCount) + 1
+			local b = makeBeam(folder, innerAtts[i], innerAtts[nxt], Core.State.Colors.Secondary, Core.State.Colors.HighlightOutline, 0.09, 0.09, 0.25, 0.96, 2, 0, 0)
+			b.Enabled = Core.State.Auras.GroundSigil
+			table.insert(FX.Sigil.InnerBeams, b)
+		end
+
+		-- 8 радиальных лучей-звёзд, соединяющих внутреннее и внешнее кольцо
+		for i = 1, innerCount do
+			local outerIdx = ((i - 1) * 2) + 1
+			local b = makeBeam(folder, innerAtts[i], outerAtts[outerIdx], Core.State.Colors.Primary, Core.State.Colors.HighlightOutline, 0.07, 0.04, 0.34, 0.92, 2, 0, 0)
+			b.Enabled = Core.State.Auras.GroundSigil
+			table.insert(FX.Sigil.Spokes, b)
+		end
+	end
+
+	-- 6 парящих кристаллов-спутников с индивидуальными шлейфами
+	function FX.BuildOrbitShards()
+		local folder = ensureFolder()
+		for i = 1, 6 do
+			local shard = makeAnchor(
+				folder,
+				Core.TAG .. "_Shard" .. tostring(i),
+				Vector3.new(0.24, 0.72, 0.24),
+				(i % 2 == 0) and Core.State.Colors.Secondary or Core.State.Colors.Primary,
+				Enum.Material.Neon,
+				Core.State.Auras.OrbitShards and 0.14 or 1
+			)
+			Core.New("SpecialMesh", {
+				MeshType = Enum.MeshType.Sphere,
+				Scale = Vector3.new(0.65, 1.35, 0.65),
+			}, shard)
+			local a0 = Core.New("Attachment", { Position = Vector3.new(0, 0.26, 0) }, shard)
+			local a1 = Core.New("Attachment", { Position = Vector3.new(0, -0.26, 0) }, shard)
+			local tr = Core.New("Trail", {
+				Attachment0 = a0,
+				Attachment1 = a1,
+				Color = ColorSequence.new(Core.State.Colors.Primary, Core.State.Colors.Secondary),
+				Lifetime = 0.35,
+				MinLength = 0.05,
+				LightEmission = 0.95,
+				LightInfluence = 0,
+				FaceCamera = true,
+				Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.25),
+					NumberSequenceKeypoint.new(1, 1),
+				}),
+				Enabled = Core.State.Auras.OrbitShards,
+			}, shard)
+			table.insert(FX.Shards, {
+				Part = shard,
+				Trail = tr,
+				Phase = ((math.pi * 2) / 6) * i,
+				Height = ((i % 3) - 1) * 0.9,
+			})
+		end
+	end
+
+	-- 6 ломаных электрических дуг (анимация разрядов вокруг корпуса)
+	function FX.BuildLightning()
+		local folder = ensureFolder()
+		for i = 1, 6 do
+			local segNodes = {}
+			local segAtts = {}
+			local segBeams = {}
+			for s = 1, 4 do
+				local n = makeAnchor(folder, Core.TAG .. "_Bolt" .. tostring(i) .. "_" .. tostring(s))
+				local a = Core.New("Attachment", {}, n)
+				table.insert(segNodes, n)
+				table.insert(segAtts, a)
+			end
+			for s = 1, 3 do
+				local b = makeBeam(folder, segAtts[s], segAtts[s + 1], Core.State.Colors.HighlightOutline, Core.State.Colors.Primary, 0.09, 0.05, 0.1, 1.0, 2, 0, 0)
+				b.Enabled = Core.State.Auras.Lightning
+				table.insert(segBeams, b)
+			end
+			table.insert(FX.Lightning, { Nodes = segNodes, Beams = segBeams })
+		end
+	end
+
+	-- 2 расширяющихся импульсных кольца у земли (Shockwaves)
+	function FX.BuildShockwaves()
+		local folder = ensureFolder()
+		for w = 1, 2 do
+			local count = 12
+			local nodes = {}
+			local atts = {}
+			local beams = {}
+			for i = 1, count do
+				local p = makeAnchor(folder, Core.TAG .. "_Wave" .. tostring(w) .. "_" .. tostring(i))
+				local a = Core.New("Attachment", {}, p)
+				table.insert(nodes, p)
+				table.insert(atts, a)
+			end
+			for i = 1, count do
+				local nxt = (i % count) + 1
+				local b = makeBeam(folder, atts[i], atts[nxt], Core.State.Colors.Secondary, Core.State.Colors.Primary, 0.22, 0.22, 0.4, 0.95, 2, 0, 0)
+				b.Enabled = Core.State.Auras.Shockwaves
+				table.insert(beams, b)
+			end
+			table.insert(FX.Shockwaves, {
+				Nodes = nodes,
+				Beams = beams,
+				Progress = (w - 1) * 0.5,
+			})
+		end
+	end
+
+	function FX.RefreshVisibility()
+		local a = Core.State.Auras
+		local low = Core.State.LowEndMode
+		if FX.Highlight then Core.SafeSet(FX.Highlight, "Enabled", a.Highlight) end
+		if FX.PointLight then Core.SafeSet(FX.PointLight, "Enabled", a.LightCore) end
+		if FX.BodyTrail then Core.SafeSet(FX.BodyTrail, "Enabled", a.BodyTrail) end
+		if FX.LeftTrail then Core.SafeSet(FX.LeftTrail, "Enabled", a.HandTrails) end
+		if FX.RightTrail then Core.SafeSet(FX.RightTrail, "Enabled", a.HandTrails) end
+
+		for rIdx, ring in ipairs(FX.GyroRings) do
+			local show = a.GyroRings and (not low or rIdx == 1)
+			for _, b in ipairs(ring.Beams) do Core.SafeSet(b, "Enabled", show) end
+			for _, o in ipairs(ring.Orbs) do Core.SafeSet(o, "Transparency", show and 0.1 or 1) end
+		end
+		for _, f in ipairs(FX.Wings.Left) do
+			Core.SafeSet(f.Beam, "Enabled", a.EnergyWings)
+			Core.SafeSet(f.Glow, "Enabled", a.EnergyWings and not low)
+		end
+		for _, f in ipairs(FX.Wings.Right) do
+			Core.SafeSet(f.Beam, "Enabled", a.EnergyWings)
+			Core.SafeSet(f.Glow, "Enabled", a.EnergyWings and not low)
+		end
+		for _, b in ipairs(FX.Crown.Beams) do Core.SafeSet(b, "Enabled", a.CrownHalo) end
+		for _, sp in ipairs(FX.Crown.Spikes) do Core.SafeSet(sp.Beam, "Enabled", a.CrownHalo and not low) end
+		for _, b in ipairs(FX.Sigil.OuterBeams) do Core.SafeSet(b, "Enabled", a.GroundSigil) end
+		for _, b in ipairs(FX.Sigil.InnerBeams) do Core.SafeSet(b, "Enabled", a.GroundSigil and not low) end
+		for _, b in ipairs(FX.Sigil.Spokes) do Core.SafeSet(b, "Enabled", a.GroundSigil and not low) end
+		for _, sh in ipairs(FX.Shards) do
+			Core.SafeSet(sh.Part, "Transparency", a.OrbitShards and 0.14 or 1)
+			Core.SafeSet(sh.Trail, "Enabled", a.OrbitShards)
+		end
+		for _, lt in ipairs(FX.Lightning) do
+			for _, b in ipairs(lt.Beams) do Core.SafeSet(b, "Enabled", a.Lightning) end
+		end
+		for _, sw in ipairs(FX.Shockwaves) do
+			for _, b in ipairs(sw.Beams) do Core.SafeSet(b, "Enabled", a.Shockwaves and not low) end
+		end
+		if FX.RefreshExtrasVisibility then
+			FX.RefreshExtrasVisibility()
+		end
+	end
+
+	function FX.ApplyColors()
+		local c = Core.State.Colors
+		local pSeq = ColorSequence.new(c.Primary, c.Secondary)
+		local sSeq = ColorSequence.new(c.Secondary, c.HighlightOutline)
+		local tSeq = ColorSequence.new(c.TrailStart, c.TrailEnd)
+
+		if FX.Highlight then
+			Core.SafeSet(FX.Highlight, "FillColor", c.HighlightFill)
+			Core.SafeSet(FX.Highlight, "OutlineColor", c.HighlightOutline)
+		end
+		if FX.PointLight then
+			Core.SafeSet(FX.PointLight, "Color", c.Primary)
+		end
+		if FX.BodyTrail then Core.SafeSet(FX.BodyTrail, "Color", tSeq) end
+		if FX.LeftTrail then Core.SafeSet(FX.LeftTrail, "Color", sSeq) end
+		if FX.RightTrail then Core.SafeSet(FX.RightTrail, "Color", sSeq) end
+
+		for _, ring in ipairs(FX.GyroRings) do
+			local seq = ring.Config.UseSecondary and sSeq or pSeq
+			for _, b in ipairs(ring.Beams) do Core.SafeSet(b, "Color", seq) end
+			for _, o in ipairs(ring.Orbs) do
+				Core.SafeSet(o, "Color", ring.Config.UseSecondary and c.Primary or c.Secondary)
+			end
+		end
+		for _, f in ipairs(FX.Wings.Left) do
+			Core.SafeSet(f.Beam, "Color", pSeq)
+			Core.SafeSet(f.Glow, "Color", sSeq)
+		end
+		for _, f in ipairs(FX.Wings.Right) do
+			Core.SafeSet(f.Beam, "Color", pSeq)
+			Core.SafeSet(f.Glow, "Color", sSeq)
+		end
+		for _, b in ipairs(FX.Crown.Beams) do Core.SafeSet(b, "Color", sSeq) end
+		for _, sp in ipairs(FX.Crown.Spikes) do Core.SafeSet(sp.Beam, "Color", pSeq) end
+		for _, b in ipairs(FX.Sigil.OuterBeams) do Core.SafeSet(b, "Color", pSeq) end
+		for _, b in ipairs(FX.Sigil.InnerBeams) do Core.SafeSet(b, "Color", sSeq) end
+		for _, b in ipairs(FX.Sigil.Spokes) do Core.SafeSet(b, "Color", pSeq) end
+		for i, sh in ipairs(FX.Shards) do
+			Core.SafeSet(sh.Part, "Color", (i % 2 == 0) and c.Secondary or c.Primary)
+			Core.SafeSet(sh.Trail, "Color", pSeq)
+		end
+		for _, lt in ipairs(FX.Lightning) do
+			for _, b in ipairs(lt.Beams) do Core.SafeSet(b, "Color", sSeq) end
+		end
+		for _, sw in ipairs(FX.Shockwaves) do
+			for _, b in ipairs(sw.Beams) do Core.SafeSet(b, "Color", pSeq) end
+		end
+		if FX.RefreshParticleColors then
+			FX.RefreshParticleColors()
+		end
+		if FX.ApplyExtrasColors then
+			FX.ApplyExtrasColors()
+		end
+	end
+
+	function FX.ApplyTuning()
+		local t = Core.State.Tuning
+		if FX.Highlight then
+			Core.SafeSet(FX.Highlight, "FillTransparency", t.HighlightFillT)
+			Core.SafeSet(FX.Highlight, "OutlineTransparency", t.HighlightOutlineT)
+		end
+		if FX.PointLight then
+			Core.SafeSet(FX.PointLight, "Brightness", t.LightBrightness)
+			Core.SafeSet(FX.PointLight, "Range", t.LightRange)
+		end
+		if FX.BodyTrail then
+			Core.SafeSet(FX.BodyTrail, "Lifetime", t.TrailLifetime)
+			Core.SafeSet(FX.BodyTrail, "LightEmission", t.TrailEmission)
+		end
+		for _, ring in ipairs(FX.GyroRings) do
+			local w = t.BeamWidth * ring.Config.WidthMult
+			for _, b in ipairs(ring.Beams) do
+				Core.SafeSet(b, "Width0", w)
+				Core.SafeSet(b, "Width1", w)
+				Core.SafeSet(b, "Transparency", NumberSequence.new(t.BeamTransparency))
+			end
+		end
+		for _, f in ipairs(FX.Wings.Left) do
+			local w0 = (0.34 - f.Ratio * 0.14) * t.WingSpan
+			Core.SafeSet(f.Beam, "Width0", w0)
+			Core.SafeSet(f.Glow, "Width0", w0 * 1.7)
+		end
+		for _, f in ipairs(FX.Wings.Right) do
+			local w0 = (0.34 - f.Ratio * 0.14) * t.WingSpan
+			Core.SafeSet(f.Beam, "Width0", w0)
+			Core.SafeSet(f.Glow, "Width0", w0 * 1.7)
+		end
+		if FX.RefreshParticleTuning then
+			FX.RefreshParticleTuning()
+		end
+	end
+
+	function FX.AttachToCharacter(char)
+		if Core.Destroyed or not char then return end
+		FX.ClearAll()
+		local root, head, leftHand, rightHand = Core.GetCharacterParts(char)
+		if not root then
+			local ok, waited = pcall(function()
+				return char:WaitForChild("HumanoidRootPart", 8)
+			end)
+			if not ok or not waited or Core.Destroyed then return end
+			root, head, leftHand, rightHand = Core.GetCharacterParts(char)
+		end
+		if not root or Core.Destroyed then return end
+
+		FX.BuildHighlight(char)
+		FX.BuildLightCore(root)
+		FX.BuildTrails(root, leftHand, rightHand)
+		FX.BuildGyroRings()
+		FX.BuildEnergyWings()
+		FX.BuildCrownHalo()
+		FX.BuildGroundSigil()
+		FX.BuildOrbitShards()
+		FX.BuildLightning()
+		FX.BuildShockwaves()
+		if FX.BuildExtras then
+			FX.BuildExtras()
+		end
+		if FX.BuildParticles then
+			FX.BuildParticles(root)
+		end
+		FX.ApplyColors()
+		FX.ApplyTuning()
+		FX.RefreshVisibility()
+		Core.CharReady = true
+	end
+end
+
+-- ============================================================================
+-- МОДУЛЬ 4: ПРОДВИНУТЫЕ 3D-ЭФФЕКТЫ (МАНДАЛА, СТОЛБ СВЕТА, БРАСЛЕТЫ, СПИРАЛЬ,
+-- ЭХО-ПРИЗРАКИ ПРИ БЕГЕ И НЕОНОВЫЕ СЛЕДЫ ШАГОВ)
+-- Только клиентская косметика · пулы объектов с лимитом для плавного Mobile FPS
+-- ============================================================================
+
+do
+	FX.ExtrasFolder = nil
+	FX.Mandala = { Core = nil, OuterNodes = {}, OuterBeams = {}, InnerNodes = {}, InnerBeams = {}, StarBeams = {}, CenterOrb = nil }
+	FX.SkyPillar = { Bottom = nil, Top = nil, CoreBeam = nil, OuterBeam = nil, BaseRing = {} }
+	FX.WristRings = { Left = { Nodes = {}, Beams = {} }, Right = { Nodes = {}, Beams = {} } }
+	FX.Helix = { StrandA = { Nodes = {}, Beams = {} }, StrandB = { Nodes = {}, Beams = {} } }
+	FX.Ghosts = {}
+	FX.GhostTimer = 0
+	FX.GhostCap = 8
+	FX.Footsteps = {}
+	FX.StepTimer = 0
+	FX.StepSide = 1
+	FX.StepCap = 10
+
+	local function ensureExtrasFolder()
+		if FX.ExtrasFolder and FX.ExtrasFolder.Parent then
+			return FX.ExtrasFolder
+		end
+		Core.SafeDestroyByName(Workspace, Core.EXTRAS_NAME)
+		FX.ExtrasFolder = Core.New("Folder", { Name = Core.EXTRAS_NAME }, Workspace)
+		return FX.ExtrasFolder
+	end
+
+	local function makePart(parent, name, size, color, trans, shape)
+		local p = Core.New("Part", {
+			Name = name or (Core.TAG .. "_Ex"),
+			Size = size or Vector3.new(0.14, 0.14, 0.14),
+			Transparency = trans ~= nil and trans or 1,
+			Color = color or Core.State.Colors.Primary,
+			Material = Enum.Material.Neon,
+			Shape = shape or Enum.PartType.Block,
+			Anchored = true,
+			CanCollide = false,
+			CanTouch = false,
+			CanQuery = false,
+			CastShadow = false,
+		}, parent)
+		return p
+	end
+
+	local function makeExBeam(parent, a0, a1, c0, c1, w0, w1, trans, emit)
+		return Core.New("Beam", {
+			Attachment0 = a0,
+			Attachment1 = a1,
+			Color = ColorSequence.new(c0 or Core.State.Colors.Primary, c1 or Core.State.Colors.Secondary),
+			Width0 = w0 or 0.1,
+			Width1 = w1 or w0 or 0.1,
+			LightEmission = emit ~= nil and emit or 0.94,
+			LightInfluence = 0,
+			FaceCamera = true,
+			Segments = 4,
+			Transparency = NumberSequence.new(trans or 0.24),
+		}, parent)
+	end
+
+	-- Вращающаяся геометрическая мандала за спиной (внешнее кольцо + гексаграмма)
+	function FX.BuildBackMandala()
+		local folder = ensureExtrasFolder()
+		local outerCount = 12
+		local innerCount = 6
+		local outerAtts = {}
+		local innerAtts = {}
+
+		local centerOrb = makePart(folder, Core.TAG .. "_MandalaOrb", Vector3.new(0.45, 0.45, 0.45), Core.State.Colors.HighlightOutline, 0.25, Enum.PartType.Ball)
+		FX.Mandala.CenterOrb = centerOrb
+
+		for i = 1, outerCount do
+			local p = makePart(folder, Core.TAG .. "_MandOut" .. tostring(i))
+			local a = Core.New("Attachment", {}, p)
+			table.insert(FX.Mandala.OuterNodes, p)
+			table.insert(outerAtts, a)
+		end
+
+		for i = 1, outerCount do
+			local nxt = (i % outerCount) + 1
+			local b = makeExBeam(folder, outerAtts[i], outerAtts[nxt], Core.State.Colors.Primary, Core.State.Colors.Secondary, 0.1, 0.1, 0.18, 0.96)
+			b.Enabled = Core.State.Auras.BackMandala
+			table.insert(FX.Mandala.OuterBeams, b)
+		end
+
+		for i = 1, innerCount do
+			local p = makePart(folder, Core.TAG .. "_MandIn" .. tostring(i))
+			local a = Core.New("Attachment", {}, p)
+			table.insert(FX.Mandala.InnerNodes, p)
+			table.insert(innerAtts, a)
+		end
+
+		for i = 1, innerCount do
+			local nxt = (i % innerCount) + 1
+			local b = makeExBeam(folder, innerAtts[i], innerAtts[nxt], Core.State.Colors.Secondary, Core.State.Colors.HighlightOutline, 0.08, 0.08, 0.26, 0.98)
+			b.Enabled = Core.State.Auras.BackMandala
+			table.insert(FX.Mandala.InnerBeams, b)
+		end
+
+		-- Гексаграмма из 6 пересекающихся хорд (2 перевёрнутых треугольника)
+		local starPairs = {
+			{ 1, 3 }, { 3, 5 }, { 5, 1 },
+			{ 2, 4 }, { 4, 6 }, { 6, 2 },
+		}
+		for _, pair in ipairs(starPairs) do
+			local b = makeExBeam(folder, innerAtts[pair[1]], innerAtts[pair[2]], Core.State.Colors.HighlightOutline, Core.State.Colors.Primary, 0.07, 0.07, 0.3, 1.0)
+			b.Enabled = Core.State.Auras.BackMandala
+			table.insert(FX.Mandala.StarBeams, b)
+		end
+	end
+
+	-- Небесный столб света (Sky Pillar / Beacon) из центра рунического круга
+	function FX.BuildSkyPillar()
+		local folder = ensureExtrasFolder()
+		local bot = makePart(folder, Core.TAG .. "_PillarBot")
+		local top = makePart(folder, Core.TAG .. "_PillarTop")
+		local a0 = Core.New("Attachment", {}, bot)
+		local a1 = Core.New("Attachment", {}, top)
+
+		local coreBeam = Core.New("Beam", {
+			Attachment0 = a0,
+			Attachment1 = a1,
+			Color = ColorSequence.new(Core.State.Colors.HighlightOutline, Core.State.Colors.Primary),
+			Width0 = 1.6,
+			Width1 = 0.65,
+			LightEmission = 0.95,
+			LightInfluence = 0,
+			FaceCamera = true,
+			Segments = 6,
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.68),
+				NumberSequenceKeypoint.new(0.45, 0.84),
+				NumberSequenceKeypoint.new(1, 1),
+			}),
+			Enabled = Core.State.Auras.SkyPillar,
+		}, folder)
+
+		local outerBeam = Core.New("Beam", {
+			Attachment0 = a0,
+			Attachment1 = a1,
+			Color = ColorSequence.new(Core.State.Colors.Primary, Core.State.Colors.Secondary),
+			Width0 = 3.4,
+			Width1 = 1.8,
+			LightEmission = 0.9,
+			LightInfluence = 0,
+			FaceCamera = true,
+			Segments = 6,
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.84),
+				NumberSequenceKeypoint.new(0.5, 0.92),
+				NumberSequenceKeypoint.new(1, 1),
+			}),
+			Enabled = Core.State.Auras.SkyPillar,
+		}, folder)
+
+		FX.SkyPillar.Bottom = bot
+		FX.SkyPillar.Top = top
+		FX.SkyPillar.CoreBeam = coreBeam
+		FX.SkyPillar.OuterBeam = outerBeam
+	end
+
+	-- Орбитальные браслеты вокруг запястий (левая и правая рука)
+	function FX.BuildWristRings()
+		local folder = ensureExtrasFolder()
+		local nodeCount = 8
+
+		local function buildWrist(label)
+			local nodes = {}
+			local atts = {}
+			local beams = {}
+			for i = 1, nodeCount do
+				local p = makePart(folder, Core.TAG .. "_Wrist" .. label .. tostring(i))
+				local a = Core.New("Attachment", {}, p)
+				table.insert(nodes, p)
+				table.insert(atts, a)
+			end
+			for i = 1, nodeCount do
+				local nxt = (i % nodeCount) + 1
+				local b = makeExBeam(folder, atts[i], atts[nxt], Core.State.Colors.Secondary, Core.State.Colors.HighlightOutline, 0.065, 0.065, 0.22, 0.96)
+				b.Enabled = Core.State.Auras.WristRings
+				table.insert(beams, b)
+			end
+			return { Nodes = nodes, Beams = beams }
+		end
+
+		FX.WristRings.Left = buildWrist("L")
+		FX.WristRings.Right = buildWrist("R")
+	end
+
+	-- Двойная спираль энергии (Energy Helix / ДНК-нити вокруг героя)
+	function FX.BuildEnergyHelix()
+		local folder = ensureExtrasFolder()
+		local segs = 12
+
+		local function buildStrand(label, useSecondary)
+			local nodes = {}
+			local atts = {}
+			local beams = {}
+			local c0 = useSecondary and Core.State.Colors.Secondary or Core.State.Colors.Primary
+			local c1 = useSecondary and Core.State.Colors.HighlightOutline or Core.State.Colors.Secondary
+			for i = 1, segs do
+				local p = makePart(folder, Core.TAG .. "_Helix" .. label .. tostring(i))
+				local a = Core.New("Attachment", {}, p)
+				table.insert(nodes, p)
+				table.insert(atts, a)
+			end
+			for i = 1, segs - 1 do
+				local t = (i - 1) / (segs - 1)
+				local w0 = 0.04 + math.sin(t * math.pi) * 0.1
+				local w1 = 0.04 + math.sin(((i) / (segs - 1)) * math.pi) * 0.1
+				local b = makeExBeam(folder, atts[i], atts[i + 1], c0, c1, w0, w1, 0.28, 0.95)
+				b.Enabled = Core.State.Auras.EnergyHelix
+				table.insert(beams, b)
+			end
+			return { Nodes = nodes, Beams = beams }
+		end
+
+		FX.Helix.StrandA = buildStrand("A", false)
+		FX.Helix.StrandB = buildStrand("B", true)
+	end
+
+	-- Локальный призрачный силуэт-эхо при беге (только визуал, без физики)
+	local function spawnGhostClone(char)
+		if not char then return end
+		local folder = ensureExtrasFolder()
+		while #FX.Ghosts >= FX.GhostCap do
+			local oldest = table.remove(FX.Ghosts, 1)
+			if oldest and oldest.Group then
+				Core.SafeDestroy(oldest.Group)
+			end
+		end
+
+		local ghostModel = Core.New("Folder", { Name = Core.TAG .. "_Ghost" }, folder)
+		local parts = {}
+		local targetNames = {
+			"Head", "Torso", "UpperTorso", "LowerTorso",
+			"Left Arm", "Right Arm", "Left Leg", "Right Leg",
+			"LeftUpperArm", "LeftLowerArm", "RightUpperArm", "RightLowerArm",
+			"LeftUpperLeg", "LeftLowerLeg", "RightUpperLeg", "RightLowerLeg",
+		}
+		for _, nm in ipairs(targetNames) do
+			local src = char:FindFirstChild(nm)
+			if src and src:IsA("BasePart") then
+				local copy = Core.New("Part", {
+					Name = nm,
+					Size = src.Size,
+					CFrame = src.CFrame,
+					Color = Core.State.Colors.Primary,
+					Material = Enum.Material.Neon,
+					Transparency = 0.62,
+					Anchored = true,
+					CanCollide = false,
+					CanTouch = false,
+					CanQuery = false,
+					CastShadow = false,
+				}, ghostModel)
+				table.insert(parts, copy)
+			end
+		end
+
+		if #parts == 0 then
+			Core.SafeDestroy(ghostModel)
+			return
+		end
+
+		table.insert(FX.Ghosts, {
+			Group = ghostModel,
+			Parts = parts,
+			Age = 0,
+			MaxAge = 0.48,
+		})
+	end
+
+	-- Локальный неоновый след шага (плоское светящееся кольцо на земле)
+	local function spawnFootstepRing(pos, groundY)
+		local folder = ensureExtrasFolder()
+		while #FX.Footsteps >= FX.StepCap do
+			local oldest = table.remove(FX.Footsteps, 1)
+			if oldest and oldest.Part then
+				Core.SafeDestroy(oldest.Part)
+			end
+		end
+
+		local ring = Core.New("Part", {
+			Name = Core.TAG .. "_Step",
+			Size = Vector3.new(0.08, 0.9, 0.9),
+			CFrame = CFrame.new(pos.X, groundY + 0.03, pos.Z) * CFrame.Angles(0, 0, math.pi * 0.5),
+			Shape = Enum.PartType.Cylinder,
+			Color = (FX.StepSide > 0) and Core.State.Colors.Primary or Core.State.Colors.Secondary,
+			Material = Enum.Material.Neon,
+			Transparency = 0.42,
+			Anchored = true,
+			CanCollide = false,
+			CanTouch = false,
+			CanQuery = false,
+			CastShadow = false,
+		}, folder)
+
+		FX.StepSide = -FX.StepSide
+		table.insert(FX.Footsteps, {
+			Part = ring,
+			Age = 0,
+			MaxAge = 0.85,
+		})
+	end
+
+	function FX.BuildExtras()
+		FX.ClearExtras()
+		FX.BuildBackMandala()
+		FX.BuildSkyPillar()
+		FX.BuildWristRings()
+		FX.BuildEnergyHelix()
+	end
+
+	function FX.ClearExtras()
+		for _, g in ipairs(FX.Ghosts) do
+			if g and g.Group then Core.SafeDestroy(g.Group) end
+		end
+		FX.Ghosts = {}
+		for _, s in ipairs(FX.Footsteps) do
+			if s and s.Part then Core.SafeDestroy(s.Part) end
+		end
+		FX.Footsteps = {}
+		Core.SafeDestroy(FX.ExtrasFolder)
+		FX.ExtrasFolder = nil
+		FX.Mandala = { Core = nil, OuterNodes = {}, OuterBeams = {}, InnerNodes = {}, InnerBeams = {}, StarBeams = {}, CenterOrb = nil }
+		FX.SkyPillar = { Bottom = nil, Top = nil, CoreBeam = nil, OuterBeam = nil, BaseRing = {} }
+		FX.WristRings = { Left = { Nodes = {}, Beams = {} }, Right = { Nodes = {}, Beams = {} } }
+		FX.Helix = { StrandA = { Nodes = {}, Beams = {} }, StrandB = { Nodes = {}, Beams = {} } }
+	end
+
+	function FX.RefreshExtrasVisibility()
+		local a = Core.State.Auras
+		local low = Core.State.LowEndMode
+
+		local showMandala = a.BackMandala and not low
+		if FX.Mandala.CenterOrb then
+			Core.SafeSet(FX.Mandala.CenterOrb, "Transparency", showMandala and 0.25 or 1)
+		end
+		for _, b in ipairs(FX.Mandala.OuterBeams) do Core.SafeSet(b, "Enabled", showMandala) end
+		for _, b in ipairs(FX.Mandala.InnerBeams) do Core.SafeSet(b, "Enabled", showMandala) end
+		for _, b in ipairs(FX.Mandala.StarBeams) do Core.SafeSet(b, "Enabled", showMandala) end
+
+		local showPillar = a.SkyPillar and not low
+		if FX.SkyPillar.CoreBeam then Core.SafeSet(FX.SkyPillar.CoreBeam, "Enabled", showPillar) end
+		if FX.SkyPillar.OuterBeam then Core.SafeSet(FX.SkyPillar.OuterBeam, "Enabled", showPillar) end
+
+		local showWrists = a.WristRings
+		for _, b in ipairs(FX.WristRings.Left.Beams) do Core.SafeSet(b, "Enabled", showWrists) end
+		for _, b in ipairs(FX.WristRings.Right.Beams) do Core.SafeSet(b, "Enabled", showWrists) end
+
+		local showHelix = a.EnergyHelix and not low
+		for _, b in ipairs(FX.Helix.StrandA.Beams) do Core.SafeSet(b, "Enabled", showHelix) end
+		for _, b in ipairs(FX.Helix.StrandB.Beams) do Core.SafeSet(b, "Enabled", showHelix) end
+	end
+
+	function FX.ApplyExtrasColors()
+		local c = Core.State.Colors
+		local pSeq = ColorSequence.new(c.Primary, c.Secondary)
+		local sSeq = ColorSequence.new(c.Secondary, c.HighlightOutline)
+		local oSeq = ColorSequence.new(c.HighlightOutline, c.Primary)
+
+		if FX.Mandala.CenterOrb then Core.SafeSet(FX.Mandala.CenterOrb, "Color", c.HighlightOutline) end
+		for _, b in ipairs(FX.Mandala.OuterBeams) do Core.SafeSet(b, "Color", pSeq) end
+		for _, b in ipairs(FX.Mandala.InnerBeams) do Core.SafeSet(b, "Color", sSeq) end
+		for _, b in ipairs(FX.Mandala.StarBeams) do Core.SafeSet(b, "Color", oSeq) end
+
+		if FX.SkyPillar.CoreBeam then Core.SafeSet(FX.SkyPillar.CoreBeam, "Color", oSeq) end
+		if FX.SkyPillar.OuterBeam then Core.SafeSet(FX.SkyPillar.OuterBeam, "Color", pSeq) end
+
+		for _, b in ipairs(FX.WristRings.Left.Beams) do Core.SafeSet(b, "Color", sSeq) end
+		for _, b in ipairs(FX.WristRings.Right.Beams) do Core.SafeSet(b, "Color", pSeq) end
+
+		for _, b in ipairs(FX.Helix.StrandA.Beams) do Core.SafeSet(b, "Color", pSeq) end
+		for _, b in ipairs(FX.Helix.StrandB.Beams) do Core.SafeSet(b, "Color", sSeq) end
+	end
+
+	function FX.AnimateExtras(dt, elapsed, char, root, leftHand, rightHand, moveSpeed, groundY)
+		if not root then return end
+		local low = Core.State.LowEndMode
+		local a = Core.State.Auras
+		local rootCF = root.CFrame
+		local rootPos = root.Position
+
+		-- 1. Мандала за спиной
+		if a.BackMandala and not low and #FX.Mandala.OuterNodes > 0 then
+			local backCF = rootCF * CFrame.new(0, 0.85, 1.35)
+			local pulse = 1 + math.sin(elapsed * 2.2) * 0.05
+			local rOut = 2.45 * pulse
+			local rIn = 1.65 * pulse
+
+			if FX.Mandala.CenterOrb then
+				FX.Mandala.CenterOrb.CFrame = backCF
+			end
+
+			local oCount = #FX.Mandala.OuterNodes
+			for i = 1, oCount do
+				local th = elapsed * 0.55 + ((math.pi * 2) / oCount) * (i - 1)
+				local p = backCF * CFrame.new(math.cos(th) * rOut, math.sin(th) * rOut, 0)
+				FX.Mandala.OuterNodes[i].CFrame = p
+			end
+
+			local iCount = #FX.Mandala.InnerNodes
+			for i = 1, iCount do
+				local th = -elapsed * 0.9 + ((math.pi * 2) / iCount) * (i - 1)
+				local p = backCF * CFrame.new(math.cos(th) * rIn, math.sin(th) * rIn, -0.06)
+				FX.Mandala.InnerNodes[i].CFrame = p
+			end
+		end
+
+		-- 2. Столб света
+		if a.SkyPillar and not low and FX.SkyPillar.Bottom and FX.SkyPillar.Top then
+			FX.SkyPillar.Bottom.CFrame = CFrame.new(rootPos.X, groundY, rootPos.Z)
+			FX.SkyPillar.Top.CFrame = CFrame.new(rootPos.X, groundY + 46, rootPos.Z)
+			local pulseW = 1 + math.sin(elapsed * 2.4) * 0.18
+			if FX.SkyPillar.CoreBeam then
+				Core.SafeSet(FX.SkyPillar.CoreBeam, "Width0", 1.55 * pulseW)
+				Core.SafeSet(FX.SkyPillar.CoreBeam, "Width1", 0.55 * pulseW)
+			end
+			if FX.SkyPillar.OuterBeam then
+				Core.SafeSet(FX.SkyPillar.OuterBeam, "Width0", 3.2 * pulseW)
+				Core.SafeSet(FX.SkyPillar.OuterBeam, "Width1", 1.65 * pulseW)
+			end
+		end
+
+		-- 3. Орбитальные браслеты на запястьях
+		if a.WristRings then
+			local function animWrist(limb, data, sign)
+				if not limb or not limb:IsA("BasePart") or #data.Nodes == 0 then return end
+				local center = limb.Position
+				local rad = 0.62
+				local tiltCF = CFrame.new(center) * CFrame.Angles(elapsed * 1.4 * sign, elapsed * 2.2 * sign, 0.45 * sign)
+				local nCount = #data.Nodes
+				for i = 1, nCount do
+					local th = ((math.pi * 2) / nCount) * (i - 1)
+					local wp = (tiltCF * CFrame.new(math.cos(th) * rad, 0, math.sin(th) * rad)).Position
+					data.Nodes[i].CFrame = CFrame.new(wp)
+				end
+			end
+			animWrist(leftHand, FX.WristRings.Left, 1)
+			animWrist(rightHand, FX.WristRings.Right, -1)
+		end
+
+		-- 4. Двойная спираль энергии
+		if a.EnergyHelix and not low then
+			local rad = 1.65 + math.sin(elapsed * 1.5) * 0.15
+			local function animStrand(data, offsetAngle)
+				local nCount = #data.Nodes
+				for i = 1, nCount do
+					local t = (i - 1) / math.max(1, nCount - 1)
+					local y = groundY + 0.35 + t * 5.2
+					local th = elapsed * 2.2 + t * math.pi * 3.0 + offsetAngle
+					data.Nodes[i].CFrame = CFrame.new(rootPos.X + math.cos(th) * rad, y, rootPos.Z + math.sin(th) * rad)
+				end
+			end
+			animStrand(FX.Helix.StrandA, 0)
+			animStrand(FX.Helix.StrandB, math.pi)
+		end
+
+		-- 5. Призрачные эхо-силуэты при движении
+		if a.GhostTrail and moveSpeed > 9 and not low then
+			FX.GhostTimer = FX.GhostTimer + dt
+			if FX.GhostTimer >= 0.11 then
+				FX.GhostTimer = 0
+				spawnGhostClone(char)
+			end
+		end
+		local gIdx = 1
+		while gIdx <= #FX.Ghosts do
+			local g = FX.Ghosts[gIdx]
+			g.Age = g.Age + dt
+			if g.Age >= g.MaxAge then
+				Core.SafeDestroy(g.Group)
+				table.remove(FX.Ghosts, gIdx)
+			else
+				local ratio = g.Age / g.MaxAge
+				local trans = 0.62 + ratio * 0.38
+				for _, pt in ipairs(g.Parts) do
+					Core.SafeSet(pt, "Transparency", trans)
+				end
+				gIdx = gIdx + 1
+			end
+		end
+
+		-- 6. Неоновые следы шагов
+		if a.Footsteps and moveSpeed > 5 then
+			FX.StepTimer = FX.StepTimer + dt
+			local interval = math.max(0.16, 0.36 - moveSpeed * 0.006)
+			if FX.StepTimer >= interval then
+				FX.StepTimer = 0
+				local sideOffset = rootCF.RightVector * (0.62 * FX.StepSide)
+				spawnFootstepRing(rootPos + sideOffset, groundY)
+			end
+		end
+		local sIdx = 1
+		while sIdx <= #FX.Footsteps do
+			local s = FX.Footsteps[sIdx]
+			s.Age = s.Age + dt
+			if s.Age >= s.MaxAge then
+				Core.SafeDestroy(s.Part)
+				table.remove(FX.Footsteps, sIdx)
+			else
+				local ratio = s.Age / s.MaxAge
+				local sz = 0.9 + ratio * 2.1
+				Core.SafeSet(s.Part, "Size", Vector3.new(0.06, sz, sz))
+				Core.SafeSet(s.Part, "Transparency", 0.42 + ratio * 0.58)
+				sIdx = sIdx + 1
+			end
+		end
+	end
+
+	function FX.GetActiveCount()
+		local total = 0
+		for _, v in pairs(Core.State.Auras) do
+			if v then total = total + 1 end
+		end
+		for _, v in pairs(Core.State.Particles) do
+			if v then total = total + 1 end
+		end
+		if Core.State.Weather ~= "none" then
+			total = total + 1
+		end
+		return total
+	end
+end
+
+-- ============================================================================
+-- МОДУЛЬ 5: 10 СИСТЕМ ЧАСТИЦ, ПОГОДА ВОКРУГ КАМЕРЫ И КИНЕМАТОГРАФИЧЕСКИЙ СВЕТ
+-- Используются только встроенные текстуры Roblox (гарантированно работают везде)
+-- ============================================================================
+
+do
+	Env.CC = nil
+	Env.Bloom = nil
+	Env.SunRays = nil
+	Env.DoF = nil
+	Env.Atmosphere = nil
+	Env.WeatherPart = nil
+	Env.WeatherEmitters = {}
+
+	function FX.BuildParticles(root)
+		Core.SafeDestroy(FX.ParticleAtt)
+		FX.Particles = {}
+
+		local att = Core.New("Attachment", {
+			Name = Core.ATT_PREFIX .. "ParticlesCenter",
+			Position = Vector3.new(0, 0.2, 0),
+		}, root)
+		FX.ParticleAtt = att
+
+		local rate = Core.State.Tuning.ParticleRate
+		local sz = Core.State.Tuning.ParticleSize
+		local spd = Core.State.Tuning.ParticleSpeed
+		local col = Core.State.Colors.Particle
+
+		local function emit(key, props)
+			local em = Core.New("ParticleEmitter", {
+				Name = Core.PART_PREFIX .. key,
+				Enabled = Core.State.Particles[key] == true,
+				LightInfluence = 0,
+			}, att)
+			for k, v in pairs(props) do
+				Core.SafeSet(em, k, v)
+			end
+			FX.Particles[key] = em
+			return em
+		end
+
+		emit("Sparks", {
+			Texture = Core.TEX_SPARK,
+			Color = ColorSequence.new(col, Core.State.Colors.Primary),
+			Rate = rate,
+			Speed = NumberRange.new(spd * 0.6, spd * 1.4),
+			Lifetime = NumberRange.new(0.7, 1.4),
+			SpreadAngle = Vector2.new(180, 180),
+			LightEmission = 0.95,
+			Acceleration = Vector3.new(0, 2.2, 0),
+			Size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0),
+				NumberSequenceKeypoint.new(0.2, sz * 0.9),
+				NumberSequenceKeypoint.new(1, 0),
+			}),
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.1),
+				NumberSequenceKeypoint.new(1, 1),
+			}),
+		})
+
+		emit("Stardust", {
+			Texture = Core.TEX_SPARK,
+			Color = ColorSequence.new(Core.State.Colors.HighlightOutline, col),
+			Rate = math.max(6, math.floor(rate * 0.7)),
+			Speed = NumberRange.new(0.3, 1.2),
+			Lifetime = NumberRange.new(1.4, 2.4),
+			SpreadAngle = Vector2.new(180, 180),
+			LightEmission = 1.0,
+			RotSpeed = NumberRange.new(-90, 90),
+			Size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0),
+				NumberSequenceKeypoint.new(0.45, sz * 0.7),
+				NumberSequenceKeypoint.new(1, 0),
+			}),
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.25),
+				NumberSequenceKeypoint.new(0.5, 0.05),
+				NumberSequenceKeypoint.new(1, 1),
+			}),
+		})
+
+		emit("EnergyOrbs", {
+			Texture = Core.TEX_CORE,
+			Color = ColorSequence.new(Core.State.Colors.Primary, Core.State.Colors.Secondary),
+			Rate = math.max(4, math.floor(rate * 0.45)),
+			Speed = NumberRange.new(1.2, 2.6),
+			Lifetime = NumberRange.new(1.0, 1.8),
+			SpreadAngle = Vector2.new(160, 160),
+			LightEmission = 0.95,
+			Acceleration = Vector3.new(0, 1.4, 0),
+			Size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0),
+				NumberSequenceKeypoint.new(0.25, sz * 1.1),
+				NumberSequenceKeypoint.new(1, 0),
+			}),
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.35),
+				NumberSequenceKeypoint.new(1, 1),
+			}),
+		})
+
+		emit("Fire", {
+			Texture = Core.TEX_FIRE,
+			Color = ColorSequence.new(Core.State.Colors.Secondary, Core.State.Colors.Primary),
+			Rate = math.max(8, math.floor(rate * 0.9)),
+			Speed = NumberRange.new(2.0, 4.5),
+			Lifetime = NumberRange.new(0.5, 0.95),
+			EmissionDirection = Enum.NormalId.Top,
+			SpreadAngle = Vector2.new(38, 38),
+			LightEmission = 0.92,
+			RotSpeed = NumberRange.new(-120, 120),
+			Size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, sz * 1.4),
+				NumberSequenceKeypoint.new(0.5, sz * 0.9),
+				NumberSequenceKeypoint.new(1, 0),
+			}),
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.35),
+				NumberSequenceKeypoint.new(1, 1),
+			}),
+		})
+
+		emit("Sakura", {
+			Texture = Core.TEX_CORE,
+			Color = ColorSequence.new(Color3.fromRGB(255, 186, 218), Color3.fromRGB(244, 114, 182)),
+			Rate = math.max(6, math.floor(rate * 0.65)),
+			Speed = NumberRange.new(0.8, 2.0),
+			Lifetime = NumberRange.new(1.8, 2.8),
+			SpreadAngle = Vector2.new(180, 180),
+			LightEmission = 0.65,
+			Acceleration = Vector3.new(1.2, -1.6, 0.6),
+			RotSpeed = NumberRange.new(-160, 160),
+			Size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, sz * 0.55),
+				NumberSequenceKeypoint.new(0.7, sz * 0.65),
+				NumberSequenceKeypoint.new(1, 0),
+			}),
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.15),
+				NumberSequenceKeypoint.new(1, 1),
+			}),
+		})
+
+		emit("Snow", {
+			Texture = Core.TEX_CORE,
+			Color = ColorSequence.new(Color3.fromRGB(240, 248, 255), Color3.fromRGB(186, 230, 253)),
+			Rate = math.max(6, math.floor(rate * 0.85)),
+			Speed = NumberRange.new(0.6, 1.5),
+			Lifetime = NumberRange.new(2.0, 3.2),
+			SpreadAngle = Vector2.new(180, 180),
+			LightEmission = 0.7,
+			Acceleration = Vector3.new(0.5, -1.8, 0.3),
+			Size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0),
+				NumberSequenceKeypoint.new(0.2, sz * 0.5),
+				NumberSequenceKeypoint.new(1, 0),
+			}),
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.2),
+				NumberSequenceKeypoint.new(1, 1),
+			}),
+		})
+
+		emit("Mist", {
+			Texture = Core.TEX_SMOKE,
+			Color = ColorSequence.new(Core.State.Colors.Primary, Core.Darken(Core.State.Colors.Primary, 0.45)),
+			Rate = math.max(4, math.floor(rate * 0.4)),
+			Speed = NumberRange.new(0.4, 1.4),
+			Lifetime = NumberRange.new(1.5, 2.5),
+			SpreadAngle = Vector2.new(180, 45),
+			LightEmission = 0.35,
+			Acceleration = Vector3.new(0, -0.4, 0),
+			RotSpeed = NumberRange.new(-35, 35),
+			Size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, sz * 2.2),
+				NumberSequenceKeypoint.new(0.5, sz * 3.4),
+				NumberSequenceKeypoint.new(1, sz * 4.2),
+			}),
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.82),
+				NumberSequenceKeypoint.new(0.45, 0.68),
+				NumberSequenceKeypoint.new(1, 1),
+			}),
+		})
+
+		emit("Electric", {
+			Texture = Core.TEX_SPARK,
+			Color = ColorSequence.new(Core.State.Colors.HighlightOutline, Core.State.Colors.Secondary),
+			Rate = math.max(10, math.floor(rate * 1.1)),
+			Speed = NumberRange.new(4.0, 9.0),
+			Lifetime = NumberRange.new(0.18, 0.38),
+			SpreadAngle = Vector2.new(180, 180),
+			LightEmission = 1.0,
+			Drag = 5,
+			Size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, sz * 1.25),
+				NumberSequenceKeypoint.new(1, 0),
+			}),
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0),
+				NumberSequenceKeypoint.new(1, 1),
+			}),
+		})
+
+		emit("Nebula", {
+			Texture = Core.TEX_SMOKE,
+			Color = ColorSequence.new(Core.State.Colors.Secondary, Core.State.Colors.Primary),
+			Rate = math.max(3, math.floor(rate * 0.32)),
+			Speed = NumberRange.new(0.2, 0.9),
+			Lifetime = NumberRange.new(2.2, 3.6),
+			SpreadAngle = Vector2.new(180, 180),
+			LightEmission = 0.72,
+			RotSpeed = NumberRange.new(-22, 22),
+			Size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, sz * 1.5),
+				NumberSequenceKeypoint.new(0.5, sz * 3.2),
+				NumberSequenceKeypoint.new(1, sz * 4.5),
+			}),
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.88),
+				NumberSequenceKeypoint.new(0.5, 0.76),
+				NumberSequenceKeypoint.new(1, 1),
+			}),
+		})
+
+		emit("SpeedLines", {
+			Texture = Core.TEX_SPARK,
+			Color = ColorSequence.new(Core.State.Colors.HighlightOutline, Core.State.Colors.Primary),
+			Rate = 0,
+			Speed = NumberRange.new(1.5, 3.5),
+			Lifetime = NumberRange.new(0.35, 0.65),
+			SpreadAngle = Vector2.new(180, 60),
+			LightEmission = 0.95,
+			Size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, sz * 0.65),
+				NumberSequenceKeypoint.new(1, 0),
+			}),
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.25),
+				NumberSequenceKeypoint.new(1, 1),
+			}),
+		})
+	end
+
+	function FX.RefreshParticleVisibility()
+		local low = Core.State.LowEndMode
+		for key, em in pairs(FX.Particles) do
+			local want = Core.State.Particles[key] == true
+			if low and (key == "Nebula" or key == "Mist") then
+				want = false
+			end
+			Core.SafeSet(em, "Enabled", want)
+		end
+	end
+
+	function FX.RefreshParticleColors()
+		local c = Core.State.Colors
+		local p = FX.Particles
+		if p.Sparks then Core.SafeSet(p.Sparks, "Color", ColorSequence.new(c.Particle, c.Primary)) end
+		if p.Stardust then Core.SafeSet(p.Stardust, "Color", ColorSequence.new(c.HighlightOutline, c.Particle)) end
+		if p.EnergyOrbs then Core.SafeSet(p.EnergyOrbs, "Color", ColorSequence.new(c.Primary, c.Secondary)) end
+		if p.Fire then Core.SafeSet(p.Fire, "Color", ColorSequence.new(c.Secondary, c.Primary)) end
+		if p.Mist then Core.SafeSet(p.Mist, "Color", ColorSequence.new(c.Primary, Core.Darken(c.Primary, 0.45))) end
+		if p.Electric then Core.SafeSet(p.Electric, "Color", ColorSequence.new(c.HighlightOutline, c.Secondary)) end
+		if p.Nebula then Core.SafeSet(p.Nebula, "Color", ColorSequence.new(c.Secondary, c.Primary)) end
+		if p.SpeedLines then Core.SafeSet(p.SpeedLines, "Color", ColorSequence.new(c.HighlightOutline, c.Primary)) end
+	end
+
+	function FX.RefreshParticleTuning()
+		local rate = Core.State.LowEndMode and math.floor(Core.State.Tuning.ParticleRate * 0.5) or Core.State.Tuning.ParticleRate
+		local sz = Core.State.Tuning.ParticleSize
+		local p = FX.Particles
+		if p.Sparks then Core.SafeSet(p.Sparks, "Rate", rate) end
+		if p.Stardust then Core.SafeSet(p.Stardust, "Rate", math.max(5, math.floor(rate * 0.7))) end
+		if p.EnergyOrbs then Core.SafeSet(p.EnergyOrbs, "Rate", math.max(4, math.floor(rate * 0.45))) end
+		if p.Fire then Core.SafeSet(p.Fire, "Rate", math.max(6, math.floor(rate * 0.9))) end
+		if p.Sakura then Core.SafeSet(p.Sakura, "Rate", math.max(5, math.floor(rate * 0.65))) end
+		if p.Snow then Core.SafeSet(p.Snow, "Rate", math.max(5, math.floor(rate * 0.85))) end
+		if p.Mist then Core.SafeSet(p.Mist, "Rate", math.max(3, math.floor(rate * 0.4))) end
+		if p.Electric then Core.SafeSet(p.Electric, "Rate", math.max(8, math.floor(rate * 1.1))) end
+		if p.Nebula then Core.SafeSet(p.Nebula, "Rate", math.max(2, math.floor(rate * 0.32))) end
+		if p.Sparks then
+			Core.SafeSet(p.Sparks, "Size", NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0),
+				NumberSequenceKeypoint.new(0.2, sz * 0.9),
+				NumberSequenceKeypoint.new(1, 0),
+			}))
+		end
+		if p.Stardust then
+			Core.SafeSet(p.Stardust, "Size", NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0),
+				NumberSequenceKeypoint.new(0.45, sz * 0.7),
+				NumberSequenceKeypoint.new(1, 0),
+			}))
+		end
+		if p.EnergyOrbs then
+			Core.SafeSet(p.EnergyOrbs, "Size", NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0),
+				NumberSequenceKeypoint.new(0.25, sz * 1.1),
+				NumberSequenceKeypoint.new(1, 0),
+			}))
+		end
+		if p.Fire then
+			Core.SafeSet(p.Fire, "Size", NumberSequence.new({
+				NumberSequenceKeypoint.new(0, sz * 1.4),
+				NumberSequenceKeypoint.new(0.5, sz * 0.9),
+				NumberSequenceKeypoint.new(1, 0),
+			}))
+		end
+		if p.Sakura then
+			Core.SafeSet(p.Sakura, "Size", NumberSequence.new({
+				NumberSequenceKeypoint.new(0, sz * 0.55),
+				NumberSequenceKeypoint.new(0.7, sz * 0.65),
+				NumberSequenceKeypoint.new(1, 0),
+			}))
+		end
+		if p.Snow then
+			Core.SafeSet(p.Snow, "Size", NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0),
+				NumberSequenceKeypoint.new(0.2, sz * 0.5),
+				NumberSequenceKeypoint.new(1, 0),
+			}))
+		end
+		if p.Electric then
+			Core.SafeSet(p.Electric, "Size", NumberSequence.new({
+				NumberSequenceKeypoint.new(0, sz * 1.25),
+				NumberSequenceKeypoint.new(1, 0),
+			}))
+		end
+		if p.SpeedLines then
+			Core.SafeSet(p.SpeedLines, "Size", NumberSequence.new({
+				NumberSequenceKeypoint.new(0, sz * 0.65),
+				NumberSequenceKeypoint.new(1, 0),
+			}))
+		end
+	end
+
+	-- Погодная система, следующая за камерой (Дождь, Снег, Сакура, Пепел, Светлячки)
+	function Env.BuildWeather()
+		Core.SafeDestroyByName(Workspace, Core.WEATHER_NAME)
+		Env.WeatherEmitters = {}
+
+		local part = Core.New("Part", {
+			Name = Core.WEATHER_NAME,
+			Size = Vector3.new(64, 1, 64),
+			Transparency = 1,
+			Anchored = true,
+			CanCollide = false,
+			CanTouch = false,
+			CanQuery = false,
+			CastShadow = false,
+		}, Workspace)
+		Env.WeatherPart = part
+
+		local function wEmit(id, props)
+			local em = Core.New("ParticleEmitter", {
+				Name = Core.TAG .. "_W_" .. id,
+				EmissionDirection = Enum.NormalId.Bottom,
+				Enabled = false,
+				LightInfluence = 0,
+			}, part)
+			for k, v in pairs(props) do
+				Core.SafeSet(em, k, v)
+			end
+			Env.WeatherEmitters[id] = em
+		end
+
+		wEmit("rain", {
+			Texture = Core.TEX_SPARK,
+			Color = ColorSequence.new(Color3.fromRGB(186, 224, 255), Color3.fromRGB(148, 192, 236)),
+			Rate = 130,
+			Speed = NumberRange.new(38, 52),
+			Lifetime = NumberRange.new(0.9, 1.3),
+			SpreadAngle = Vector2.new(8, 8),
+			LightEmission = 0.4,
+			Size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.22),
+				NumberSequenceKeypoint.new(1, 0.14),
+			}),
+			Transparency = NumberSequence.new(0.45),
+		})
+
+		wEmit("snow", {
+			Texture = Core.TEX_CORE,
+			Color = ColorSequence.new(Color3.fromRGB(246, 250, 255)),
+			Rate = 85,
+			Speed = NumberRange.new(5, 9),
+			Lifetime = NumberRange.new(4.0, 5.5),
+			SpreadAngle = Vector2.new(35, 35),
+			LightEmission = 0.55,
+			Acceleration = Vector3.new(1.5, -1.2, 0.8),
+			Size = NumberSequence.new(0.28),
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.2),
+				NumberSequenceKeypoint.new(0.85, 0.25),
+				NumberSequenceKeypoint.new(1, 1),
+			}),
+		})
+
+		wEmit("sakura", {
+			Texture = Core.TEX_CORE,
+			Color = ColorSequence.new(Color3.fromRGB(255, 192, 222), Color3.fromRGB(244, 114, 182)),
+			Rate = 55,
+			Speed = NumberRange.new(4, 8),
+			Lifetime = NumberRange.new(4.0, 6.0),
+			SpreadAngle = Vector2.new(48, 48),
+			LightEmission = 0.45,
+			Acceleration = Vector3.new(2.2, -0.8, 1.2),
+			RotSpeed = NumberRange.new(-140, 140),
+			Size = NumberSequence.new(0.32),
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.1),
+				NumberSequenceKeypoint.new(1, 1),
+			}),
+		})
+
+		wEmit("ash", {
+			Texture = Core.TEX_SPARK,
+			Color = ColorSequence.new(Color3.fromRGB(255, 138, 92), Color3.fromRGB(140, 42, 48)),
+			Rate = 70,
+			Speed = NumberRange.new(5, 10),
+			Lifetime = NumberRange.new(3.0, 4.6),
+			SpreadAngle = Vector2.new(40, 40),
+			LightEmission = 0.8,
+			Acceleration = Vector3.new(2.8, 0.8, -0.8),
+			Size = NumberSequence.new(0.24),
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.2),
+				NumberSequenceKeypoint.new(1, 1),
+			}),
+		})
+
+		wEmit("fireflies", {
+			Texture = Core.TEX_CORE,
+			Color = ColorSequence.new(Core.State.Colors.Secondary, Core.State.Colors.Primary),
+			Rate = 36,
+			Speed = NumberRange.new(1.5, 3.8),
+			Lifetime = NumberRange.new(3.2, 5.2),
+			SpreadAngle = Vector2.new(180, 180),
+			LightEmission = 1.0,
+			Acceleration = Vector3.new(0, 0.6, 0),
+			Size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0),
+				NumberSequenceKeypoint.new(0.5, 0.34),
+				NumberSequenceKeypoint.new(1, 0),
+			}),
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.8),
+				NumberSequenceKeypoint.new(0.45, 0.1),
+				NumberSequenceKeypoint.new(1, 1),
+			}),
+		})
+
+		Env.ApplyWeather(Core.State.Weather)
+	end
+
+	function Env.ApplyWeather(mode)
+		Core.State.Weather = mode or "none"
+		local low = Core.State.LowEndMode
+		for id, em in pairs(Env.WeatherEmitters) do
+			local active = (id == Core.State.Weather)
+			Core.SafeSet(em, "Enabled", active)
+			if id == "rain" then
+				Core.SafeSet(em, "Rate", low and 65 or 135)
+			elseif id == "snow" then
+				Core.SafeSet(em, "Rate", low and 40 or 85)
+			elseif id == "fireflies" then
+				Core.SafeSet(em, "Color", ColorSequence.new(Core.State.Colors.Secondary, Core.State.Colors.Primary))
+			end
+		end
+	end
+
+	-- Пост-обработка и освещение в Lighting (с мягкими Tween-переходами)
+	function Env.BuildLightingEffects()
+		local function makeFX(className, name)
+			Core.SafeDestroyByName(Lighting, name)
+			local ok, fx = pcall(function()
+				return Core.New(className, { Name = name }, Lighting)
+			end)
+			if ok then return fx end
+			return nil
+		end
+		Env.CC = makeFX("ColorCorrectionEffect", Core.CC_NAME)
+		Env.Bloom = makeFX("BloomEffect", Core.BLOOM_NAME)
+		Env.SunRays = makeFX("SunRaysEffect", Core.SUNRAYS_NAME)
+		Env.DoF = makeFX("DepthOfFieldEffect", Core.DOF_NAME)
+		Env.Atmosphere = makeFX("Atmosphere", Core.ATMO_NAME)
+		Env.ApplyLighting(false)
+	end
+
+	function Env.ApplyLighting(animate)
+		local lt = Core.State.Lighting
+		local col = Core.State.Colors
+
+		if Env.CC then
+			Core.SafeSet(Env.CC, "Enabled", lt.ColorCorrection)
+			if animate then
+				Core.Tween(Env.CC, 0.45, {
+					TintColor = col.Tint,
+					Brightness = lt.Brightness,
+					Contrast = lt.Contrast,
+					Saturation = lt.Saturation,
+				})
+			else
+				Core.SafeSet(Env.CC, "TintColor", col.Tint)
+				Core.SafeSet(Env.CC, "Brightness", lt.Brightness)
+				Core.SafeSet(Env.CC, "Contrast", lt.Contrast)
+				Core.SafeSet(Env.CC, "Saturation", lt.Saturation)
+			end
+		end
+
+		if Env.Bloom then
+			Core.SafeSet(Env.Bloom, "Enabled", lt.Bloom)
+			Core.SafeSet(Env.Bloom, "Intensity", lt.BloomIntensity)
+			Core.SafeSet(Env.Bloom, "Size", lt.BloomSize)
+			Core.SafeSet(Env.Bloom, "Threshold", lt.BloomThreshold)
+		end
+
+		if Env.SunRays then
+			Core.SafeSet(Env.SunRays, "Enabled", lt.SunRays)
+			Core.SafeSet(Env.SunRays, "Intensity", lt.SunRaysIntensity)
+			Core.SafeSet(Env.SunRays, "Spread", 0.65)
+		end
+
+		if Env.DoF then
+			Core.SafeSet(Env.DoF, "Enabled", lt.DepthOfField)
+			Core.SafeSet(Env.DoF, "FarIntensity", 0.25)
+			Core.SafeSet(Env.DoF, "FocusDistance", 22)
+			Core.SafeSet(Env.DoF, "InFocusRadius", 34)
+			Core.SafeSet(Env.DoF, "NearIntensity", 0)
+		end
+
+		if Env.Atmosphere then
+			Core.SafeSet(Env.Atmosphere, "Density", lt.Atmosphere and lt.AtmosphereDensity or 0)
+			Core.SafeSet(Env.Atmosphere, "Haze", lt.Atmosphere and lt.AtmosphereHaze or 0)
+			Core.SafeSet(Env.Atmosphere, "Glare", lt.Atmosphere and 0.35 or 0)
+		end
+
+		pcall(function()
+			Lighting.ClockTime = lt.ClockTime
+			Lighting.ExposureCompensation = lt.Exposure
+			Lighting.FogEnd = lt.FogEnd
+		end)
+	end
+
+	function Env.ApplyPalette(paletteId)
+		local pal = Data.FindById(Data.Palettes, paletteId)
+		if not pal then return end
+		Core.State.ActivePalette = pal.Id
+		Core.State.Colors.Primary = pal.Primary
+		Core.State.Colors.Secondary = pal.Secondary
+		Core.State.Colors.Accent = pal.Accent
+		Core.State.Colors.HighlightFill = pal.Fill
+		Core.State.Colors.HighlightOutline = pal.Outline
+		Core.State.Colors.TrailStart = pal.TrailStart
+		Core.State.Colors.TrailEnd = pal.TrailEnd
+		Core.State.Colors.Particle = pal.Particle
+		Core.State.Colors.Tint = pal.Tint
+		FX.ApplyColors()
+		Env.ApplyLighting(true)
+		Env.ApplyWeather(Core.State.Weather)
+		if UI.RefreshThemeColors then UI.RefreshThemeColors() end
+	end
+
+	function Env.ApplyPreset(presetId, animate)
+		local preset = Data.FindById(Data.Presets, presetId)
+		if not preset then return end
+		Core.State.ActivePreset = preset.Id
+
+		for k, v in pairs(preset.Auras) do
+			Core.State.Auras[k] = v
+		end
+		for k, v in pairs(preset.Particles) do
+			Core.State.Particles[k] = v
+		end
+
+		local lt = Core.State.Lighting
+		lt.ClockTime = preset.ClockTime
+		lt.Exposure = preset.Exposure
+		lt.FogEnd = preset.FogEnd
+		lt.Contrast = preset.Contrast
+		lt.Saturation = preset.Saturation
+		lt.Brightness = preset.LightBrightness
+		lt.BloomIntensity = preset.BloomIntensity
+		lt.BloomSize = preset.BloomSize
+		lt.SunRaysIntensity = preset.SunRays
+		lt.AtmosphereDensity = preset.AtmoDensity
+		lt.AtmosphereHaze = preset.AtmoHaze
+
+		Env.ApplyPalette(preset.Palette)
+
+		pcall(function()
+			if animate ~= false then
+				Core.Tween(Lighting, 0.55, {
+					Brightness = preset.Brightness,
+					FogColor = preset.FogColor,
+					Ambient = preset.Ambient,
+					OutdoorAmbient = preset.OutdoorAmbient,
+				})
+			else
+				Lighting.Brightness = preset.Brightness
+				Lighting.FogColor = preset.FogColor
+				Lighting.Ambient = preset.Ambient
+				Lighting.OutdoorAmbient = preset.OutdoorAmbient
+			end
+		end)
+
+		if Env.Atmosphere then
+			Core.Tween(Env.Atmosphere, 0.55, {
+				Color = preset.AtmoColor,
+				Decay = preset.AtmoDecay,
+				Density = lt.Atmosphere and preset.AtmoDensity or 0,
+				Haze = lt.Atmosphere and preset.AtmoHaze or 0,
+			})
+		end
+
+		Env.ApplyWeather(preset.Weather)
+		FX.RefreshVisibility()
+		FX.RefreshParticleVisibility()
+		FX.ApplyTuning()
+		if UI.SyncAllControls then UI.SyncAllControls() end
+		if UI.Toast then UI.Toast("Пресет: " .. preset.Name) end
+	end
+
+	function Env.ApplyCameraSettings()
+		pcall(function()
+			local cam = Workspace.CurrentCamera
+			if cam then
+				Core.Tween(cam, 0.25, { FieldOfView = Core.State.Camera.FOV })
+			end
+		end)
+		if UI.SyncCameraOverlays then
+			UI.SyncCameraOverlays()
+		end
+	end
+
+	function Env.DestroyAll()
+		Core.SafeDestroy(Env.CC)
+		Core.SafeDestroy(Env.Bloom)
+		Core.SafeDestroy(Env.SunRays)
+		Core.SafeDestroy(Env.DoF)
+		Core.SafeDestroy(Env.Atmosphere)
+		Core.SafeDestroy(Env.WeatherPart)
+		Env.CC = nil
+		Env.Bloom = nil
+		Env.SunRays = nil
+		Env.DoF = nil
+		Env.Atmosphere = nil
+		Env.WeatherPart = nil
+		Env.WeatherEmitters = {}
+	end
+end
+
+-- ============================================================================
+-- МОДУЛЬ 6: МОБИЛЬНЫЙ СТУДИЙНЫЙ HUD (7 ВКЛАДОК, RGB-РЕДАКТОР, СЛОТЫ, ФОТО-РЕЖИМ)
+-- 100% Instance.new() · Явный расчёт размеров · Без привязки к клавиатуре
+-- ============================================================================
+
+do
+	UI.ScreenGui = nil
+	UI.Main = nil
+	UI.FloatBtn = nil
+	UI.InfoPill = nil
+	UI.InfoText = nil
+	UI.ToastFrame = nil
+	UI.ToastLabel = nil
+	UI.ToastId = 0
+	UI.VignetteTop = nil
+	UI.VignetteBottom = nil
+	UI.LetterTop = nil
+	UI.LetterBottom = nil
+	UI.Crosshair = nil
+	UI.Pages = {}
+	UI.TabButtons = {}
+	UI.SyncCallbacks = {}
+	UI.ThemeRefs = {}
+
+	local function getViewport()
+		local cam = Workspace.CurrentCamera
+		if cam and cam.ViewportSize.X > 10 then
+			return cam.ViewportSize
+		end
+		return Vector2.new(900, 500)
+	end
+
+	-- Изолированное перетаскивание одним пальцем (не мешает джойстику ходьбы!)
+	function UI.MakeDraggable(handle, target, onTap)
+		local dragging = false
+		local moved = false
+		local dragInput = nil
+		local startTouch = Vector2.new(0, 0)
+		local startPos = target.Position
+
+		Core.Bind(handle.InputBegan:Connect(function(input)
+			local t = input.UserInputType
+			if t == Enum.UserInputType.Touch or t == Enum.UserInputType.MouseButton1 then
+				dragging = true
+				moved = false
+				dragInput = input
+				startTouch = Vector2.new(input.Position.X, input.Position.Y)
+				startPos = target.Position
+			end
+		end))
+
+		Core.Bind(UserInputService.InputEnded:Connect(function(input)
+			if not dragging then return end
+			if input == dragInput or input.UserInputType == Enum.UserInputType.MouseButton1 then
+				local wasTap = not moved
+				dragging = false
+				dragInput = nil
+				if wasTap and onTap then
+					onTap()
+				end
+			end
+		end))
+
+		Core.Bind(UserInputService.InputChanged:Connect(function(input)
+			if not dragging then return end
+			local t = input.UserInputType
+			if t == Enum.UserInputType.Touch and input ~= dragInput then return end
+			if t ~= Enum.UserInputType.Touch and t ~= Enum.UserInputType.MouseMovement then return end
+			local delta = Vector2.new(input.Position.X, input.Position.Y) - startTouch
+			if delta.Magnitude > 6 then
+				moved = true
+			end
+			if moved then
+				local vp = getViewport()
+				local maxX = math.max(6, vp.X - target.AbsoluteSize.X - 6)
+				local maxY = math.max(6, vp.Y - target.AbsoluteSize.Y - 6)
+				local nx = Core.Clamp(startPos.X.Offset + delta.X, 6, maxX)
+				local ny = Core.Clamp(startPos.Y.Offset + delta.Y, 6, maxY)
+				target.Position = UDim2.fromOffset(nx, ny)
+			end
+		end))
+	end
+
+	-- Всплывающее уведомление
+	function UI.Toast(message)
+		if not UI.ToastFrame or not UI.ToastLabel then return end
+		UI.ToastId = UI.ToastId + 1
+		local myId = UI.ToastId
+		UI.ToastLabel.Text = tostring(message or "")
+		UI.ToastFrame.Visible = true
+		UI.ToastFrame.BackgroundTransparency = 1
+		UI.ToastLabel.TextTransparency = 1
+		Core.Tween(UI.ToastFrame, 0.18, { BackgroundTransparency = 0.12 })
+		Core.Tween(UI.ToastLabel, 0.18, { TextTransparency = 0 })
+
+		task.delay(2.0, function()
+			if Core.Destroyed or UI.ToastId ~= myId then return end
+			Core.Tween(UI.ToastFrame, 0.25, { BackgroundTransparency = 1 })
+			Core.Tween(UI.ToastLabel, 0.25, { TextTransparency = 1 })
+			task.delay(0.28, function()
+				if not Core.Destroyed and UI.ToastId == myId and UI.ToastFrame then
+					UI.ToastFrame.Visible = false
+				end
+			end)
+		end)
+	end
+
+	local function makeSectionHeader(parent, y, titleText, rightText)
+		local wrap = Core.New("Frame", {
+			Position = UDim2.fromOffset(0, y),
+			Size = UDim2.new(1, 0, 0, 20),
+			BackgroundTransparency = 1,
+		}, parent)
+		local tL = Core.New("TextLabel", {
+			Size = UDim2.new(0.7, 0, 1, 0),
+			BackgroundTransparency = 1,
+			Text = titleText,
+			TextColor3 = Data.GetUiTheme().TextMain,
+			Font = Enum.Font.SourceSansBold,
+			TextSize = 14,
+			TextXAlignment = Enum.TextXAlignment.Left,
+		}, wrap)
+		table.insert(UI.ThemeRefs, { Obj = tL, Prop = "TextColor3", Role = "TextMain" })
+
+		if rightText then
+			local rL = Core.New("TextLabel", {
+				Position = UDim2.new(0.7, 0, 0, 0),
+				Size = UDim2.new(0.3, 0, 1, 0),
+				BackgroundTransparency = 1,
+				Text = rightText,
+				TextColor3 = Data.GetUiTheme().TextMuted,
+				Font = Enum.Font.SourceSans,
+				TextSize = 12,
+				TextXAlignment = Enum.TextXAlignment.Right,
+			}, wrap)
+			table.insert(UI.ThemeRefs, { Obj = rL, Prop = "TextColor3", Role = "TextMuted" })
+		end
+		return y + 24
+	end
+
+	-- Универсальная карточка-переключатель для телефона (высота 44px — удобно под палец)
+	local function makeToggleCard(parent, y, titleText, descText, getter, setter)
+		local theme = Data.GetUiTheme()
+		local btn = Core.New("TextButton", {
+			Position = UDim2.fromOffset(0, y),
+			Size = UDim2.new(1, 0, 0, 44),
+			BackgroundColor3 = theme.CardBg,
+			AutoButtonColor = false,
+			BorderSizePixel = 0,
+			Text = "",
+		}, parent)
+		Core.Corner(btn, 9)
+		local st = Core.Stroke(btn, theme.Border, 1, 0.45)
+
+		local titleL = Core.New("TextLabel", {
+			Position = UDim2.fromOffset(10, 5),
+			Size = UDim2.new(1, -64, 0, 18),
+			BackgroundTransparency = 1,
+			Text = titleText,
+			TextColor3 = theme.TextMain,
+			Font = Enum.Font.SourceSansBold,
+			TextSize = 14,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+		}, btn)
+
+		local descL = Core.New("TextLabel", {
+			Position = UDim2.fromOffset(10, 22),
+			Size = UDim2.new(1, -64, 0, 16),
+			BackgroundTransparency = 1,
+			Text = descText or "",
+			TextColor3 = theme.TextMuted,
+			Font = Enum.Font.SourceSans,
+			TextSize = 11,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+		}, btn)
+
+		local pill = Core.New("Frame", {
+			Position = UDim2.new(1, -48, 0.5, -11),
+			Size = UDim2.fromOffset(38, 22),
+			BackgroundColor3 = Color3.fromRGB(16, 20, 28),
+			BorderSizePixel = 0,
+		}, btn)
+		Core.Corner(pill, 11)
+		local knob = Core.New("Frame", {
+			Position = UDim2.fromOffset(3, 3),
+			Size = UDim2.fromOffset(16, 16),
+			BackgroundColor3 = Color3.fromRGB(220, 228, 238),
+			BorderSizePixel = 0,
+		}, pill)
+		Core.Corner(knob, 8)
+
+		local function sync(anim)
+			local th = Data.GetUiTheme()
+			local on = getter() == true
+			local acc = Core.State.Colors.Accent
+			local bg = on and th.CardOnBg or th.CardBg
+			local bd = on and acc or th.Border
+			local pbg = on and acc or Color3.fromRGB(20, 24, 34)
+			local kx = on and 19 or 3
+			titleL.TextColor3 = on and Color3.fromRGB(246, 250, 255) or th.TextMuted
+			descL.TextColor3 = th.TextMuted
+			if anim then
+				Core.Tween(btn, 0.14, { BackgroundColor3 = bg })
+				Core.Tween(st, 0.14, { Color = bd, Transparency = on and 0.18 or 0.52 })
+				Core.Tween(pill, 0.14, { BackgroundColor3 = pbg })
+				Core.Tween(knob, 0.14, { Position = UDim2.fromOffset(kx, 3) })
+			else
+				btn.BackgroundColor3 = bg
+				st.Color = bd
+				st.Transparency = on and 0.18 or 0.52
+				pill.BackgroundColor3 = pbg
+				knob.Position = UDim2.fromOffset(kx, 3)
+			end
+		end
+
+		sync(false)
+		table.insert(UI.SyncCallbacks, function() sync(false) end)
+
+		Core.Bind(btn.Activated:Connect(function()
+			local nextVal = not getter()
+			setter(nextVal)
+			sync(true)
+		end))
+
+		return y + 50
+	end
+
+	-- Тач-слайдер (работает пальцем на Android/iOS и мышью на ПК)
+	local function makeSliderRow(parent, y, def, onChange)
+		local theme = Data.GetUiTheme()
+		local card = Core.New("Frame", {
+			Position = UDim2.fromOffset(0, y),
+			Size = UDim2.new(1, 0, 0, 48),
+			BackgroundColor3 = theme.CardBg,
+			BorderSizePixel = 0,
+		}, parent)
+		Core.Corner(card, 9)
+		local st = Core.Stroke(card, theme.Border, 1, 0.52)
+		table.insert(UI.ThemeRefs, { Obj = card, Prop = "BackgroundColor3", Role = "CardBg" })
+		table.insert(UI.ThemeRefs, { Obj = st, Prop = "Color", Role = "Border" })
+
+		local label = Core.New("TextLabel", {
+			Position = UDim2.fromOffset(10, 5),
+			Size = UDim2.new(0.68, 0, 0, 18),
+			BackgroundTransparency = 1,
+			Text = def.Name,
+			TextColor3 = theme.TextMain,
+			Font = Enum.Font.SourceSansSemibold,
+			TextSize = 13,
+			TextXAlignment = Enum.TextXAlignment.Left,
+		}, card)
+		table.insert(UI.ThemeRefs, { Obj = label, Prop = "TextColor3", Role = "TextMain" })
+
+		local valLabel = Core.New("TextLabel", {
+			Position = UDim2.new(0.68, 0, 0, 5),
+			Size = UDim2.new(0.32, -10, 0, 18),
+			BackgroundTransparency = 1,
+			Text = "",
+			TextColor3 = Core.State.Colors.Accent,
+			Font = Enum.Font.SourceSansBold,
+			TextSize = 13,
+			TextXAlignment = Enum.TextXAlignment.Right,
+		}, card)
+
+		local track = Core.New("Frame", {
+			Position = UDim2.new(0, 12, 0, 31),
+			Size = UDim2.new(1, -24, 0, 6),
+			BackgroundColor3 = Color3.fromRGB(16, 20, 28),
+			BorderSizePixel = 0,
+			Active = true,
+		}, card)
+		Core.Corner(track, 3)
+
+		local fill = Core.New("Frame", {
+			Size = UDim2.new(0.5, 0, 1, 0),
+			BackgroundColor3 = Core.State.Colors.Accent,
+			BorderSizePixel = 0,
+		}, track)
+		Core.Corner(fill, 3)
+
+		local thumb = Core.New("Frame", {
+			Position = UDim2.new(0.5, -7, 0.5, -7),
+			Size = UDim2.fromOffset(14, 14),
+			BackgroundColor3 = Color3.fromRGB(245, 249, 255),
+			BorderSizePixel = 0,
+		}, track)
+		Core.Corner(thumb, 7)
+		local thumbStroke = Core.Stroke(thumb, Core.State.Colors.Accent, 2, 0)
+
+		-- Расширенная невидимая зона нажатия для пальца
+		local hit = Core.New("TextButton", {
+			Position = UDim2.new(0, -6, 0, -10),
+			Size = UDim2.new(1, 12, 0, 26),
+			BackgroundTransparency = 1,
+			Text = "",
+			AutoButtonColor = false,
+		}, track)
+
+		local function getVal()
+			if def.Group == "State" then
+				return Core.State[def.Key]
+			end
+			return Core.State[def.Group][def.Key]
+		end
+
+		local function setVisual(v)
+			local ratio = Core.Clamp((v - def.Min) / (def.Max - def.Min), 0, 1)
+			fill.Size = UDim2.new(ratio, 0, 1, 0)
+			thumb.Position = UDim2.new(ratio, -7, 0.5, -7)
+			fill.BackgroundColor3 = Core.State.Colors.Accent
+			thumbStroke.Color = Core.State.Colors.Accent
+			valLabel.TextColor3 = Core.State.Colors.Accent
+			valLabel.Text = tostring(Core.Round(v, def.Dec)) .. (def.Suffix or "")
+		end
+
+		local function updateFromInput(input)
+			local absX = track.AbsolutePosition.X
+			local absW = math.max(1, track.AbsoluteSize.X)
+			local ratio = Core.Clamp((input.Position.X - absX) / absW, 0, 1)
+			local raw = def.Min + (def.Max - def.Min) * ratio
+			local snapped = math.floor(raw / def.Step + 0.5) * def.Step
+			local finalVal = Core.Clamp(Core.Round(snapped, def.Dec), def.Min, def.Max)
+			if def.Group == "State" then
+				Core.State[def.Key] = finalVal
+			else
+				Core.State[def.Group][def.Key] = finalVal
+			end
+			setVisual(finalVal)
+			if onChange then onChange(finalVal) end
+		end
+
+		local sliding = false
+		local slideInput = nil
+		Core.Bind(hit.InputBegan:Connect(function(input)
+			local t = input.UserInputType
+			if t == Enum.UserInputType.Touch or t == Enum.UserInputType.MouseButton1 then
+				sliding = true
+				slideInput = input
+				updateFromInput(input)
+			end
+		end))
+		Core.Bind(UserInputService.InputEnded:Connect(function(input)
+			if input == slideInput or input.UserInputType == Enum.UserInputType.MouseButton1 then
+				sliding = false
+				slideInput = nil
+			end
+		end))
+		Core.Bind(UserInputService.InputChanged:Connect(function(input)
+			if not sliding then return end
+			local t = input.UserInputType
+			if t == Enum.UserInputType.Touch and input ~= slideInput then return end
+			if t ~= Enum.UserInputType.Touch and t ~= Enum.UserInputType.MouseMovement then return end
+			updateFromInput(input)
+		end))
+
+		setVisual(getVal())
+		table.insert(UI.SyncCallbacks, function() setVisual(getVal()) end)
+
+		return y + 54
+	end
+
+	local function makePage(parent, id)
+		local scroll = Core.New("ScrollingFrame", {
+			Name = "Page_" .. id,
+			Size = UDim2.new(1, 0, 1, 0),
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			ScrollBarThickness = 3,
+			ScrollBarImageColor3 = Color3.fromRGB(92, 108, 128),
+			CanvasSize = UDim2.fromOffset(0, 0),
+			ScrollingDirection = Enum.ScrollingDirection.Y,
+			Visible = false,
+		}, parent)
+		Core.Padding(scroll, 2, 6, 10, 2)
+		UI.Pages[id] = scroll
+		return scroll
+	end
+
+	function UI.SwitchTab(tabId)
+		Core.State.ActiveTab = tabId
+		for id, page in pairs(UI.Pages) do
+			page.Visible = (id == tabId)
+		end
+		local theme = Data.GetUiTheme()
+		for id, info in pairs(UI.TabButtons) do
+			local active = (id == tabId)
+			Core.Tween(info.Btn, 0.14, {
+				BackgroundColor3 = active and theme.CardOnBg or Color3.fromRGB(16, 20, 28),
+				BackgroundTransparency = active and 0.05 or 0.35,
+			})
+			info.Btn.TextColor3 = active and Core.State.Colors.Accent or theme.TextMuted
+			Core.Tween(info.Stroke, 0.14, {
+				Color = active and Core.State.Colors.Accent or theme.Border,
+				Transparency = active and 0.15 or 0.65,
+			})
+		end
+	end
+
+	function UI.RefreshThemeColors()
+		local theme = Data.GetUiTheme()
+		for _, ref in ipairs(UI.ThemeRefs) do
+			if ref.Obj and ref.Obj.Parent and theme[ref.Role] ~= nil then
+				Core.SafeSet(ref.Obj, ref.Prop, theme[ref.Role])
+			end
+		end
+		if UI.Main then
+			local bgT = Core.Clamp(Core.State.Tuning.HudOpacity + theme.BgTrans * 0.5, 0, 0.68)
+			Core.SafeSet(UI.Main, "BackgroundTransparency", bgT)
+		end
+		if UI.FloatBtn then
+			local st = UI.FloatBtn:FindFirstChildOfClass("UIStroke")
+			if st then Core.SafeSet(st, "Color", Core.State.Colors.Accent) end
+		end
+		UI.SwitchTab(Core.State.ActiveTab)
+		UI.SyncAllControls()
+	end
+
+	function UI.SyncAllControls()
+		for _, fn in ipairs(UI.SyncCallbacks) do
+			pcall(fn)
+		end
+	end
+
+	function UI.SyncCameraOverlays()
+		local c = Core.State.Camera
+		if UI.VignetteTop then UI.VignetteTop.Visible = c.Vignette end
+		if UI.VignetteBottom then UI.VignetteBottom.Visible = c.Vignette end
+		if UI.LetterTop then UI.LetterTop.Visible = c.Letterbox end
+		if UI.LetterBottom then UI.LetterBottom.Visible = c.Letterbox end
+		if UI.InfoPill then UI.InfoPill.Visible = c.InfoWidget end
+		if UI.Crosshair then UI.Crosshair.Visible = c.Crosshair end
+	end
+
+	function UI.SetPhotoMode(enabled)
+		Core.State.PhotoMode = enabled
+		Core.State.MenuOpen = not enabled
+		if UI.Main then UI.Main.Visible = not enabled end
+		if UI.FloatBtn then UI.FloatBtn.Visible = enabled end
+		if enabled then
+			UI.Toast("Режим съёмки · нажмите LV чтобы вернуть меню")
+		end
+	end
+
+	-- Построение 6 вкладок
+	local function buildAurasPage(page)
+		local y = 2
+		y = makeSectionHeader(page, y, "Косметические ауры", tostring(#Data.AuraItems) .. " шт.")
+		for _, item in ipairs(Data.AuraItems) do
+			local key = item.Key
+			y = makeToggleCard(
+				page,
+				y,
+				item.Name,
+				item.Desc,
+				function() return Core.State.Auras[key] end,
+				function(v)
+					Core.State.Auras[key] = v
+					FX.RefreshVisibility()
+				end
+			)
+		end
+		page.CanvasSize = UDim2.fromOffset(0, y + 10)
+	end
+
+	local function buildParticlesPage(page)
+		local y = 2
+		y = makeSectionHeader(page, y, "Погода вокруг камеры", "6 режимов")
+
+		local cols = 3
+		local btnGap = 5
+		for i, w in ipairs(Data.WeatherModes) do
+			local colIdx = (i - 1) % cols
+			local rowIdx = math.floor((i - 1) / cols)
+			local wBtn = Core.New("TextButton", {
+				Position = UDim2.new(colIdx / cols, colIdx == 0 and 0 or 2, 0, y + rowIdx * 36),
+				Size = UDim2.new(1 / cols, -btnGap, 0, 31),
+				BackgroundColor3 = Data.GetUiTheme().CardBg,
+				AutoButtonColor = false,
+				Text = w.Name,
+				TextColor3 = Data.GetUiTheme().TextMain,
+				Font = Enum.Font.SourceSansBold,
+				TextSize = 12,
+			}, page)
+			Core.Corner(wBtn, 8)
+			local st = Core.Stroke(wBtn, Data.GetUiTheme().Border, 1, 0.5)
+
+			local function sync()
+				local active = (Core.State.Weather == w.Id)
+				local th = Data.GetUiTheme()
+				wBtn.BackgroundColor3 = active and th.CardOnBg or th.CardBg
+				wBtn.TextColor3 = active and Core.State.Colors.Accent or th.TextMuted
+				st.Color = active and Core.State.Colors.Accent or th.Border
+				st.Transparency = active and 0.15 or 0.55
+			end
+			sync()
+			table.insert(UI.SyncCallbacks, sync)
+
+			Core.Bind(wBtn.Activated:Connect(function()
+				Env.ApplyWeather(w.Id)
+				UI.SyncAllControls()
+				UI.Toast("Погода: " .. w.Name)
+			end))
+		end
+
+		y = y + 80
+		y = makeSectionHeader(page, y, "Слои частиц персонажа", tostring(#Data.ParticleItems) .. " шт.")
+		for _, item in ipairs(Data.ParticleItems) do
+			local key = item.Key
+			y = makeToggleCard(
+				page,
+				y,
+				item.Name,
+				item.Desc,
+				function() return Core.State.Particles[key] end,
+				function(v)
+					Core.State.Particles[key] = v
+					FX.RefreshParticleVisibility()
+				end
+			)
+		end
+		page.CanvasSize = UDim2.fromOffset(0, y + 10)
+	end
+
+	local function buildWorldPage(page)
+		local y = 2
+		y = makeSectionHeader(page, y, "Пресеты мира", tostring(#Data.Presets) .. " стилей")
+
+		for _, preset in ipairs(Data.Presets) do
+			local pal = Data.FindById(Data.Palettes, preset.Palette)
+			local card = Core.New("TextButton", {
+				Position = UDim2.fromOffset(0, y),
+				Size = UDim2.new(1, 0, 0, 44),
+				BackgroundColor3 = Data.GetUiTheme().CardBg,
+				AutoButtonColor = false,
+				BorderSizePixel = 0,
+				Text = "",
+			}, page)
+			Core.Corner(card, 9)
+			local st = Core.Stroke(card, Data.GetUiTheme().Border, 1, 0.5)
+
+			local swatch = Core.New("Frame", {
+				Position = UDim2.fromOffset(9, 10),
+				Size = UDim2.fromOffset(24, 24),
+				BackgroundColor3 = pal.Primary,
+				BorderSizePixel = 0,
+			}, card)
+			Core.Corner(swatch, 6)
+			Core.Gradient(swatch, pal.Primary, pal.Secondary, 45)
+
+			local nL = Core.New("TextLabel", {
+				Position = UDim2.fromOffset(42, 5),
+				Size = UDim2.new(1, -92, 0, 18),
+				BackgroundTransparency = 1,
+				Text = preset.Name,
+				TextColor3 = Data.GetUiTheme().TextMain,
+				Font = Enum.Font.SourceSansBold,
+				TextSize = 14,
+				TextXAlignment = Enum.TextXAlignment.Left,
+				TextTruncate = Enum.TextTruncate.AtEnd,
+			}, card)
+
+			local dL = Core.New("TextLabel", {
+				Position = UDim2.fromOffset(42, 22),
+				Size = UDim2.new(1, -92, 0, 16),
+				BackgroundTransparency = 1,
+				Text = preset.Desc,
+				TextColor3 = Data.GetUiTheme().TextMuted,
+				Font = Enum.Font.SourceSans,
+				TextSize = 11,
+				TextXAlignment = Enum.TextXAlignment.Left,
+				TextTruncate = Enum.TextTruncate.AtEnd,
+			}, card)
+
+			local tagL = Core.New("TextLabel", {
+				Position = UDim2.new(1, -50, 0, 0),
+				Size = UDim2.fromOffset(42, 44),
+				BackgroundTransparency = 1,
+				Text = "",
+				TextColor3 = Core.State.Colors.Accent,
+				Font = Enum.Font.SourceSansBold,
+				TextSize = 11,
+				TextXAlignment = Enum.TextXAlignment.Right,
+			}, card)
+
+			local function sync()
+				local active = (Core.State.ActivePreset == preset.Id)
+				local th = Data.GetUiTheme()
+				card.BackgroundColor3 = active and th.CardOnBg or th.CardBg
+				st.Color = active and Core.State.Colors.Accent or th.Border
+				st.Transparency = active and 0.15 or 0.55
+				nL.TextColor3 = active and Color3.fromRGB(246, 250, 255) or th.TextMain
+				dL.TextColor3 = th.TextMuted
+				tagL.TextColor3 = Core.State.Colors.Accent
+				tagL.Text = active and "АКТИВ" or ""
+			end
+			sync()
+			table.insert(UI.SyncCallbacks, sync)
+
+			Core.Bind(card.Activated:Connect(function()
+				Env.ApplyPreset(preset.Id, true)
+			end))
+			y = y + 50
+		end
+
+		y = y + 6
+		y = makeSectionHeader(page, y, "Эффекты освещения", "Lighting")
+		local envToggles = {
+			{ Key = "ColorCorrection", Name = "Цветокоррекция", Desc = "Оттенок, контраст и насыщенность" },
+			{ Key = "Bloom", Name = "Свечение (Bloom)", Desc = "Мягкий ореол вокруг неона и крыльев" },
+			{ Key = "SunRays", Name = "Лучи солнца", Desc = "Объёмные лучи на горизонте" },
+			{ Key = "Atmosphere", Name = "Атмосферная дымка", Desc = "Глубина неба и мягкий горизонт" },
+			{ Key = "DepthOfField", Name = "Размытие фона (DoF)", Desc = "Кинематографический фокус на герое" },
+		}
+		for _, it in ipairs(envToggles) do
+			local key = it.Key
+			y = makeToggleCard(
+				page,
+				y,
+				it.Name,
+				it.Desc,
+				function() return Core.State.Lighting[key] end,
+				function(v)
+					Core.State.Lighting[key] = v
+					Env.ApplyLighting(true)
+				end
+			)
+		end
+
+		y = makeToggleCard(
+			page,
+			y,
+			"Плавный цикл день / ночь",
+			"Автоматически меняет время суток",
+			function() return Core.State.DayNightCycle end,
+			function(v) Core.State.DayNightCycle = v end
+		)
+
+		page.CanvasSize = UDim2.fromOffset(0, y + 10)
+	end
+
+	local function buildSlidersPage(page)
+		local y = 2
+		y = makeSectionHeader(page, y, "Тонкая настройка", "Тяните пальцем")
+		for _, def in ipairs(Data.SliderDefs) do
+			y = makeSliderRow(page, y, def, function()
+				if def.Group == "Tuning" then
+					FX.ApplyTuning()
+					if def.Key == "HudOpacity" and UI.Main then
+						local th = Data.GetUiTheme()
+						UI.Main.BackgroundTransparency = Core.Clamp(Core.State.Tuning.HudOpacity + th.BgTrans * 0.5, 0, 0.68)
+					end
+				elseif def.Group == "Lighting" then
+					Env.ApplyLighting(false)
+				elseif def.Group == "Camera" then
+					Env.ApplyCameraSettings()
+				end
+			end)
+		end
+		page.CanvasSize = UDim2.fromOffset(0, y + 10)
+	end
+
+	local function buildThemesPage(page)
+		local y = 2
+		y = makeSectionHeader(page, y, "Оформление меню", "4 темы")
+		local cols = 2
+		for i, th in ipairs(Data.UiThemes) do
+			local colIdx = (i - 1) % cols
+			local rowIdx = math.floor((i - 1) / cols)
+			local btn = Core.New("TextButton", {
+				Position = UDim2.new(colIdx / cols, colIdx == 0 and 0 or 3, 0, y + rowIdx * 40),
+				Size = UDim2.new(0.5, -4, 0, 34),
+				BackgroundColor3 = th.PanelBg,
+				AutoButtonColor = false,
+				Text = th.Name,
+				TextColor3 = th.TextMain,
+				Font = Enum.Font.SourceSansBold,
+				TextSize = 13,
+			}, page)
+			Core.Corner(btn, 8)
+			local st = Core.Stroke(btn, th.Border, 1, 0.4)
+
+			local function sync()
+				local active = (Core.State.ActiveUiTheme == th.Id)
+				st.Color = active and Core.State.Colors.Accent or th.Border
+				st.Thickness = active and 2 or 1
+				st.Transparency = active and 0.05 or 0.45
+			end
+			sync()
+			table.insert(UI.SyncCallbacks, sync)
+
+			Core.Bind(btn.Activated:Connect(function()
+				Core.State.ActiveUiTheme = th.Id
+				UI.RefreshThemeColors()
+				UI.Toast("Тема меню: " .. th.Name)
+			end))
+		end
+		y = y + 86
+
+		y = makeToggleCard(
+			page,
+			y,
+			"Радужный режим (Chroma)",
+			"Плавный перелив всех эффектов по кругу",
+			function() return Core.State.ChromaMode end,
+			function(v)
+				Core.State.ChromaMode = v
+				if not v then
+					Env.ApplyPalette(Core.State.ActivePalette)
+				end
+			end
+		)
+
+		y = makeSliderRow(page, y, {
+			Group = "State",
+			Key = "ChromaSpeed",
+			Name = "Скорость перелива",
+			Min = 0.05,
+			Max = 1.5,
+			Step = 0.05,
+			Dec = 2,
+			Suffix = "x",
+		}, function(val)
+			Core.State.ChromaSpeed = val
+		end)
+
+		y = y + 4
+		y = makeSectionHeader(page, y, "Цветовые палитры", tostring(#Data.Palettes) .. " шт.")
+		for i, pal in ipairs(Data.Palettes) do
+			local colIdx = (i - 1) % 2
+			local rowIdx = math.floor((i - 1) / 2)
+			local btn = Core.New("TextButton", {
+				Position = UDim2.new(colIdx * 0.5, colIdx == 0 and 0 or 3, 0, y + rowIdx * 42),
+				Size = UDim2.new(0.5, -4, 0, 36),
+				BackgroundColor3 = Data.GetUiTheme().CardBg,
+				AutoButtonColor = false,
+				Text = "",
+			}, page)
+			Core.Corner(btn, 8)
+			local st = Core.Stroke(btn, Data.GetUiTheme().Border, 1, 0.55)
+
+			local dot = Core.New("Frame", {
+				Position = UDim2.fromOffset(8, 9),
+				Size = UDim2.fromOffset(18, 18),
+				BackgroundColor3 = pal.Primary,
+				BorderSizePixel = 0,
+			}, btn)
+			Core.Corner(dot, 9)
+			Core.Gradient(dot, pal.Primary, pal.Secondary, 45)
+
+			local nameL = Core.New("TextLabel", {
+				Position = UDim2.fromOffset(32, 0),
+				Size = UDim2.new(1, -36, 1, 0),
+				BackgroundTransparency = 1,
+				Text = pal.Name,
+				TextColor3 = Data.GetUiTheme().TextMain,
+				Font = Enum.Font.SourceSansSemibold,
+				TextSize = 12,
+				TextXAlignment = Enum.TextXAlignment.Left,
+				TextTruncate = Enum.TextTruncate.AtEnd,
+			}, btn)
+
+			local function sync()
+				local active = (Core.State.ActivePalette == pal.Id and not Core.State.ChromaMode)
+				local th = Data.GetUiTheme()
+				btn.BackgroundColor3 = active and th.CardOnBg or th.CardBg
+				st.Color = active and pal.Primary or th.Border
+				st.Transparency = active and 0.1 or 0.58
+				nameL.TextColor3 = active and Color3.fromRGB(246, 250, 255) or th.TextMuted
+			end
+			sync()
+			table.insert(UI.SyncCallbacks, sync)
+
+			Core.Bind(btn.Activated:Connect(function()
+				Core.State.ChromaMode = false
+				Env.ApplyPalette(pal.Id)
+				UI.Toast("Палитра: " .. pal.Name)
+			end))
+		end
+
+		y = y + math.ceil(#Data.Palettes / 2) * 42 + 8
+
+		local resetBtn = Core.New("TextButton", {
+			Position = UDim2.fromOffset(0, y),
+			Size = UDim2.new(1, 0, 0, 38),
+			BackgroundColor3 = Color3.fromRGB(48, 30, 34),
+			AutoButtonColor = false,
+			Text = "Восстановить свет игры по умолчанию",
+			TextColor3 = Color3.fromRGB(255, 194, 202),
+			Font = Enum.Font.SourceSansBold,
+			TextSize = 13,
+		}, page)
+		Core.Corner(resetBtn, 9)
+		Core.Stroke(resetBtn, Color3.fromRGB(130, 62, 72), 1, 0.4)
+		Core.Bind(resetBtn.Activated:Connect(function()
+			Core.RestoreEnvironment()
+			UI.Toast("Освещение игры восстановлено")
+		end))
+
+		page.CanvasSize = UDim2.fromOffset(0, y + 50)
+	end
+
+	local function buildCameraPage(page)
+		local y = 2
+		y = makeSectionHeader(page, y, "Быстрый угол обзора (FOV)", "Камера")
+		local fovs = { 60, 70, 82, 95 }
+		for i, fv in ipairs(fovs) do
+			local btn = Core.New("TextButton", {
+				Position = UDim2.new((i - 1) * 0.25, i == 1 and 0 or 2, 0, y),
+				Size = UDim2.new(0.25, -4, 0, 34),
+				BackgroundColor3 = Data.GetUiTheme().CardBg,
+				AutoButtonColor = false,
+				Text = tostring(fv) .. "°",
+				TextColor3 = Data.GetUiTheme().TextMain,
+				Font = Enum.Font.SourceSansBold,
+				TextSize = 13,
+			}, page)
+			Core.Corner(btn, 8)
+			local st = Core.Stroke(btn, Data.GetUiTheme().Border, 1, 0.5)
+			local function sync()
+				local active = (math.abs(Core.State.Camera.FOV - fv) < 1)
+				local th = Data.GetUiTheme()
+				btn.BackgroundColor3 = active and th.CardOnBg or th.CardBg
+				btn.TextColor3 = active and Core.State.Colors.Accent or th.TextMuted
+				st.Color = active and Core.State.Colors.Accent or th.Border
+			end
+			sync()
+			table.insert(UI.SyncCallbacks, sync)
+			Core.Bind(btn.Activated:Connect(function()
+				Core.State.Camera.FOV = fv
+				Env.ApplyCameraSettings()
+				UI.SyncAllControls()
+			end))
+		end
+		y = y + 44
+
+		y = makeSectionHeader(page, y, "Экранные эффекты и HUD", "Клиент")
+		local camItems = {
+			{ Key = "Vignette", Name = "Мягкая виньетка", Desc = "Затемнение верхнего и нижнего края" },
+			{ Key = "Letterbox", Name = "Кино-полосы (21:9)", Desc = "Узкие чёрные полосы для скриншотов" },
+			{ Key = "InfoWidget", Name = "Инфо-виджет (FPS / Скорость)", Desc = "Перетаскиваемая мини-плашка сверху" },
+			{ Key = "Crosshair", Name = "Центральная точка", Desc = "Аккуратная косметическая точка в центре" },
+			{ Key = "RunBob", Name = "Покачивание камеры", Desc = "Лёгкий динамичный шаг при беге" },
+		}
+		for _, it in ipairs(camItems) do
+			local key = it.Key
+			y = makeToggleCard(
+				page,
+				y,
+				it.Name,
+				it.Desc,
+				function() return Core.State.Camera[key] end,
+				function(v)
+					Core.State.Camera[key] = v
+					Env.ApplyCameraSettings()
+				end
+			)
+		end
+
+		y = makeToggleCard(
+			page,
+			y,
+			"Лёгкий режим (для слабых телефонов)",
+			"Снижает плотность частиц и вторичных лучей",
+			function() return Core.State.LowEndMode end,
+			function(v)
+				Core.State.LowEndMode = v
+				FX.RefreshVisibility()
+				FX.RefreshParticleVisibility()
+				FX.RefreshParticleTuning()
+				Env.ApplyWeather(Core.State.Weather)
+				UI.Toast(v and "Лёгкий режим включён" or "Полное качество включено")
+			end
+		)
+
+		y = y + 6
+		local photoBtn = Core.New("TextButton", {
+			Position = UDim2.fromOffset(0, y),
+			Size = UDim2.new(1, 0, 0, 40),
+			BackgroundColor3 = Core.State.Colors.Accent,
+			AutoButtonColor = false,
+			Text = "Скрыть меню для скриншота",
+			TextColor3 = Color3.fromRGB(10, 14, 20),
+			Font = Enum.Font.SourceSansBold,
+			TextSize = 14,
+		}, page)
+		Core.Corner(photoBtn, 9)
+		table.insert(UI.SyncCallbacks, function()
+			photoBtn.BackgroundColor3 = Core.State.Colors.Accent
+		end)
+		Core.Bind(photoBtn.Activated:Connect(function()
+			UI.SetPhotoMode(true)
+		end))
+
+		page.CanvasSize = UDim2.fromOffset(0, y + 52)
+	end
+
+	-- Вкладка 7: Живой RGB-редактор цветов + 3 слота сохранения образов
+	local function buildStudioPage(page)
+		local y = 2
+		y = makeSectionHeader(page, y, "Живой редактор RGB", "Без перезапуска")
+
+		local swatch = Core.New("Frame", {
+			Position = UDim2.fromOffset(0, y),
+			Size = UDim2.new(1, 0, 0, 26),
+			BackgroundColor3 = Core.State.Colors.Primary,
+			BorderSizePixel = 0,
+		}, page)
+		Core.Corner(swatch, 8)
+		Core.Stroke(swatch, Data.GetUiTheme().Border, 1, 0.35)
+
+		local hexLabel = Core.New("TextLabel", {
+			Size = UDim2.new(1, 0, 1, 0),
+			BackgroundTransparency = 1,
+			Text = "",
+			TextColor3 = Color3.fromRGB(16, 20, 28),
+			Font = Enum.Font.SourceSansBold,
+			TextSize = 12,
+		}, swatch)
+
+		local function updateSwatch()
+			local key = Core.State.ActiveColorTarget or "Primary"
+			local c = Core.State.Colors[key] or Core.State.Colors.Primary
+			swatch.BackgroundColor3 = c
+			local r = math.floor(c.R * 255 + 0.5)
+			local g = math.floor(c.G * 255 + 0.5)
+			local b = math.floor(c.B * 255 + 0.5)
+			local lum = (r * 0.299 + g * 0.587 + b * 0.114)
+			hexLabel.TextColor3 = lum > 140 and Color3.fromRGB(12, 16, 22) or Color3.fromRGB(248, 250, 252)
+			hexLabel.Text = "RGB(" .. tostring(r) .. ", " .. tostring(g) .. ", " .. tostring(b) .. ")"
+		end
+		updateSwatch()
+		table.insert(UI.SyncCallbacks, updateSwatch)
+		y = y + 32
+
+		-- Выбор цели покраски (Основной / Вторичный / Заливка / Контур / Тинт)
+		local targetCount = #Data.ColorTargets
+		for i, tgt in ipairs(Data.ColorTargets) do
+			local colIdx = (i - 1) % 3
+			local rowIdx = math.floor((i - 1) / 3)
+			local btn = Core.New("TextButton", {
+				Position = UDim2.new(colIdx / 3, colIdx == 0 and 0 or 2, 0, y + rowIdx * 34),
+				Size = UDim2.new(1 / 3, -4, 0, 28),
+				BackgroundColor3 = Data.GetUiTheme().CardBg,
+				AutoButtonColor = false,
+				Text = tgt.Name,
+				TextColor3 = Data.GetUiTheme().TextMuted,
+				Font = Enum.Font.SourceSansBold,
+				TextSize = 11,
+			}, page)
+			Core.Corner(btn, 7)
+			local st = Core.Stroke(btn, Data.GetUiTheme().Border, 1, 0.55)
+			local tKey = tgt.Key
+			local function sync()
+				local active = (Core.State.ActiveColorTarget == tKey)
+				local th = Data.GetUiTheme()
+				btn.BackgroundColor3 = active and th.CardOnBg or th.CardBg
+				btn.TextColor3 = active and Core.State.Colors.Accent or th.TextMuted
+				st.Color = active and Core.State.Colors.Accent or th.Border
+			end
+			sync()
+			table.insert(UI.SyncCallbacks, sync)
+			Core.Bind(btn.Activated:Connect(function()
+				Core.State.ActiveColorTarget = tKey
+				UI.SyncAllControls()
+			end))
+		end
+		y = y + math.ceil(targetCount / 3) * 34 + 6
+
+		-- 3 реальных тач-слайдера каналов R / G / B
+		local channels = {
+			{ Id = "R", Name = "Красный (R)", Fill = Color3.fromRGB(239, 68, 68) },
+			{ Id = "G", Name = "Зелёный (G)", Fill = Color3.fromRGB(34, 197, 94) },
+			{ Id = "B", Name = "Синий (B)", Fill = Color3.fromRGB(59, 130, 246) },
+		}
+		for _, ch in ipairs(channels) do
+			local row = Core.New("Frame", {
+				Position = UDim2.fromOffset(0, y),
+				Size = UDim2.new(1, 0, 0, 44),
+				BackgroundColor3 = Data.GetUiTheme().CardBg,
+				BorderSizePixel = 0,
+			}, page)
+			Core.Corner(row, 8)
+			Core.Stroke(row, Data.GetUiTheme().Border, 1, 0.65)
+			table.insert(UI.ThemeRefs, { Obj = row, Prop = "BackgroundColor3", Role = "CardBg" })
+
+			local nameL = Core.New("TextLabel", {
+				Position = UDim2.fromOffset(10, 4),
+				Size = UDim2.new(1, -54, 0, 16),
+				BackgroundTransparency = 1,
+				Text = ch.Name,
+				TextColor3 = Data.GetUiTheme().TextMain,
+				Font = Enum.Font.SourceSansSemibold,
+				TextSize = 12,
+				TextXAlignment = Enum.TextXAlignment.Left,
+			}, row)
+			local valL = Core.New("TextLabel", {
+				Position = UDim2.new(1, -46, 0, 4),
+				Size = UDim2.fromOffset(36, 16),
+				BackgroundTransparency = 1,
+				Text = "0",
+				TextColor3 = ch.Fill,
+				Font = Enum.Font.SourceSansBold,
+				TextSize = 12,
+				TextXAlignment = Enum.TextXAlignment.Right,
+			}, row)
+			local track = Core.New("Frame", {
+				Position = UDim2.fromOffset(10, 26),
+				Size = UDim2.new(1, -20, 0, 8),
+				BackgroundColor3 = Color3.fromRGB(16, 20, 28),
+				BorderSizePixel = 0,
+			}, row)
+			Core.Corner(track, 4)
+			local fill = Core.New("Frame", {
+				Size = UDim2.new(0.5, 0, 1, 0),
+				BackgroundColor3 = ch.Fill,
+				BorderSizePixel = 0,
+			}, track)
+			Core.Corner(fill, 4)
+			local knob = Core.New("Frame", {
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.new(0.5, 0, 0.5, 0),
+				Size = UDim2.fromOffset(15, 15),
+				BackgroundColor3 = Color3.fromRGB(248, 250, 252),
+				BorderSizePixel = 0,
+			}, track)
+			Core.Corner(knob, 8)
+			local hitbox = Core.New("TextButton", {
+				Position = UDim2.fromOffset(0, 16),
+				Size = UDim2.new(1, 0, 0, 28),
+				BackgroundTransparency = 1,
+				Text = "",
+				AutoButtonColor = false,
+			}, row)
+
+			local chanId = ch.Id
+			local function getChanVal()
+				local key = Core.State.ActiveColorTarget or "Primary"
+				local col = Core.State.Colors[key] or Core.State.Colors.Primary
+				if chanId == "R" then return col.R end
+				if chanId == "G" then return col.G end
+				return col.B
+			end
+			local function renderChan()
+				local v = Core.Clamp(getChanVal(), 0, 1)
+				fill.Size = UDim2.new(v, 0, 1, 0)
+				knob.Position = UDim2.new(v, 0, 0.5, 0)
+				valL.Text = tostring(math.floor(v * 255 + 0.5))
+			end
+			local function applyFromInput(inp)
+				local w = math.max(1, track.AbsoluteSize.X)
+				local rel = Core.Clamp((inp.Position.X - track.AbsolutePosition.X) / w, 0, 1)
+				local key = Core.State.ActiveColorTarget or "Primary"
+				local col = Core.State.Colors[key] or Core.State.Colors.Primary
+				local r, g, b = col.R, col.G, col.B
+				if chanId == "R" then r = rel
+				elseif chanId == "G" then g = rel
+				else b = rel end
+				Core.State.ChromaMode = false
+				Core.State.Colors[key] = Color3.new(r, g, b)
+				if key == "Primary" then
+					Core.State.Colors.Accent = Core.State.Colors.Primary
+					Core.State.Colors.TrailStart = Core.State.Colors.Primary
+				end
+				renderChan()
+				updateSwatch()
+				FX.ApplyColors()
+				if key == "Tint" then
+					Env.ApplyLighting(false)
+				end
+				if UI.RefreshThemeColors then
+					UI.RefreshThemeColors()
+				end
+			end
+
+			local dragging = false
+			local dragInp = nil
+			Core.Bind(hitbox.InputBegan:Connect(function(inp)
+				if inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1 then
+					dragging = true
+					dragInp = inp
+					applyFromInput(inp)
+				end
+			end))
+			Core.Bind(UserInputService.InputChanged:Connect(function(inp)
+				if dragging and inp == dragInp then
+					applyFromInput(inp)
+				end
+			end))
+			Core.Bind(UserInputService.InputEnded:Connect(function(inp)
+				if inp == dragInp then
+					dragging = false
+					dragInp = nil
+				end
+			end))
+
+			renderChan()
+			table.insert(UI.SyncCallbacks, renderChan)
+			table.insert(UI.ThemeRefs, { Obj = nameL, Prop = "TextColor3", Role = "TextMain" })
+			y = y + 49
+		end
+
+		y = y + 4
+		y = makeSectionHeader(page, y, "Слоты сохранения (в памяти)", "3 слота")
+		for slot = 1, 3 do
+			local card = Core.New("Frame", {
+				Position = UDim2.fromOffset(0, y),
+				Size = UDim2.new(1, 0, 0, 42),
+				BackgroundColor3 = Data.GetUiTheme().CardBg,
+				BorderSizePixel = 0,
+			}, page)
+			Core.Corner(card, 9)
+			Core.Stroke(card, Data.GetUiTheme().Border, 1, 0.55)
+			table.insert(UI.ThemeRefs, { Obj = card, Prop = "BackgroundColor3", Role = "CardBg" })
+
+			local label = Core.New("TextLabel", {
+				Position = UDim2.fromOffset(10, 0),
+				Size = UDim2.new(1, -148, 1, 0),
+				BackgroundTransparency = 1,
+				Text = "Слот " .. tostring(slot),
+				TextColor3 = Data.GetUiTheme().TextMain,
+				Font = Enum.Font.SourceSansBold,
+				TextSize = 13,
+				TextXAlignment = Enum.TextXAlignment.Left,
+			}, card)
+
+			local saveBtn = Core.New("TextButton", {
+				Position = UDim2.new(1, -138, 0.5, -13),
+				Size = UDim2.fromOffset(64, 26),
+				BackgroundColor3 = Color3.fromRGB(28, 44, 62),
+				AutoButtonColor = false,
+				Text = "Сохр.",
+				TextColor3 = Color3.fromRGB(190, 226, 255),
+				Font = Enum.Font.SourceSansBold,
+				TextSize = 12,
+			}, card)
+			Core.Corner(saveBtn, 6)
+
+			local loadBtn = Core.New("TextButton", {
+				Position = UDim2.new(1, -70, 0.5, -13),
+				Size = UDim2.fromOffset(64, 26),
+				BackgroundColor3 = Color3.fromRGB(34, 40, 52),
+				AutoButtonColor = false,
+				Text = "Загр.",
+				TextColor3 = Data.GetUiTheme().TextMuted,
+				Font = Enum.Font.SourceSansBold,
+				TextSize = 12,
+			}, card)
+			Core.Corner(loadBtn, 6)
+
+			local sIdx = slot
+			local function syncSlot()
+				local has = Core.Profiles[sIdx] ~= nil
+				label.Text = "Слот " .. tostring(sIdx) .. (has and " · Готов" or " · Пуст")
+				loadBtn.BackgroundColor3 = has and Core.State.Colors.Accent or Color3.fromRGB(34, 40, 52)
+				loadBtn.TextColor3 = has and Color3.fromRGB(10, 14, 20) or Data.GetUiTheme().TextMuted
+			end
+			syncSlot()
+			table.insert(UI.SyncCallbacks, syncSlot)
+
+			Core.Bind(saveBtn.Activated:Connect(function()
+				Core.SaveProfile(sIdx)
+				UI.SyncAllControls()
+				UI.Toast("Образ сохранён в Слот " .. tostring(sIdx))
+			end))
+			Core.Bind(loadBtn.Activated:Connect(function()
+				if Core.LoadProfile(sIdx) then
+					FX.ApplyColors()
+					FX.ApplyTuning()
+					FX.RefreshVisibility()
+					FX.RefreshParticleVisibility()
+					Env.ApplyLighting(true)
+					Env.ApplyWeather(Core.State.Weather)
+					Env.ApplyCameraSettings()
+					UI.RefreshThemeColors()
+					UI.SyncAllControls()
+					UI.Toast("Загружен Слот " .. tostring(sIdx))
+				else
+					UI.Toast("Слот " .. tostring(sIdx) .. " пока пуст")
+				end
+			end))
+			y = y + 48
+		end
+
+		y = y + 4
+		local quickRow = Core.New("Frame", {
+			Position = UDim2.fromOffset(0, y),
+			Size = UDim2.new(1, 0, 0, 34),
+			BackgroundTransparency = 1,
+		}, page)
+		local qBtns = {
+			{ Name = "Сменить погоду", OnClick = function()
+				local list = Data.WeatherModes
+				local idx = 1
+				for i, w in ipairs(list) do
+					if w.Id == Core.State.Weather then idx = i break end
+				end
+				local nxt = list[(idx % #list) + 1]
+				Env.ApplyWeather(nxt.Id)
+				UI.SyncAllControls()
+				UI.Toast("Погода: " .. nxt.Name)
+			end },
+			{ Name = "Вкл / выкл Хрома", OnClick = function()
+				Core.State.ChromaMode = not Core.State.ChromaMode
+				UI.SyncAllControls()
+				UI.Toast(Core.State.ChromaMode and "Chroma включён" or "Chroma выключен")
+			end },
+		}
+		for i, qb in ipairs(qBtns) do
+			local b = Core.New("TextButton", {
+				Position = UDim2.new((i - 1) * 0.5, i == 1 and 0 or 3, 0, 0),
+				Size = UDim2.new(0.5, -4, 1, 0),
+				BackgroundColor3 = Data.GetUiTheme().CardOnBg,
+				AutoButtonColor = false,
+				Text = qb.Name,
+				TextColor3 = Data.GetUiTheme().TextMain,
+				Font = Enum.Font.SourceSansBold,
+				TextSize = 12,
+			}, quickRow)
+			Core.Corner(b, 8)
+			Core.Stroke(b, Core.State.Colors.Accent, 1, 0.55)
+			Core.Bind(b.Activated:Connect(qb.OnClick))
+		end
+
+		page.CanvasSize = UDim2.fromOffset(0, y + 48)
+	end
+
+	function UI.Build()
+		local guiParent = Core.GetGuiParent()
+		local gui = Core.New("ScreenGui", {
+			Name = Core.GUI_NAME,
+			ResetOnSpawn = false,
+			IgnoreGuiInset = true,
+			ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+		}, guiParent)
+		UI.ScreenGui = gui
+
+		-- Мягкая виньетка (позади всего меню)
+		UI.VignetteTop = Core.New("Frame", {
+			Size = UDim2.new(1, 0, 0.22, 0),
+			BackgroundColor3 = Color3.fromRGB(0, 0, 0),
+			BackgroundTransparency = 0.65,
+			BorderSizePixel = 0,
+			ZIndex = 0,
+			Visible = Core.State.Camera.Vignette,
+		}, gui)
+		Core.New("UIGradient", {
+			Rotation = 90,
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0),
+				NumberSequenceKeypoint.new(1, 1),
+			}),
+		}, UI.VignetteTop)
+
+		UI.VignetteBottom = Core.New("Frame", {
+			Position = UDim2.new(0, 0, 0.78, 0),
+			Size = UDim2.new(1, 0, 0.22, 0),
+			BackgroundColor3 = Color3.fromRGB(0, 0, 0),
+			BackgroundTransparency = 0.65,
+			BorderSizePixel = 0,
+			ZIndex = 0,
+			Visible = Core.State.Camera.Vignette,
+		}, gui)
+		Core.New("UIGradient", {
+			Rotation = 90,
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 1),
+				NumberSequenceKeypoint.new(1, 0),
+			}),
+		}, UI.VignetteBottom)
+
+		-- Кино-полосы (Letterbox)
+		UI.LetterTop = Core.New("Frame", {
+			Size = UDim2.new(1, 0, 0.085, 0),
+			BackgroundColor3 = Color3.fromRGB(0, 0, 0),
+			BorderSizePixel = 0,
+			ZIndex = 1,
+			Visible = Core.State.Camera.Letterbox,
+		}, gui)
+		UI.LetterBottom = Core.New("Frame", {
+			Position = UDim2.new(0, 0, 0.915, 0),
+			Size = UDim2.new(1, 0, 0.085, 0),
+			BackgroundColor3 = Color3.fromRGB(0, 0, 0),
+			BorderSizePixel = 0,
+			ZIndex = 1,
+			Visible = Core.State.Camera.Letterbox,
+		}, gui)
+
+		-- Косметическая точка в центре экрана
+		UI.Crosshair = Core.New("Frame", {
+			Position = UDim2.new(0.5, -2, 0.5, -2),
+			Size = UDim2.fromOffset(4, 4),
+			BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+			BackgroundTransparency = 0.25,
+			BorderSizePixel = 0,
+			ZIndex = 1,
+			Visible = Core.State.Camera.Crosshair,
+		}, gui)
+		Core.Corner(UI.Crosshair, 2)
+
+		-- Перетаскиваемая мини-плашка FPS / Скорость / Время
+		UI.InfoPill = Core.New("Frame", {
+			Position = UDim2.new(0.5, -108, 0, 18),
+			Size = UDim2.fromOffset(216, 30),
+			BackgroundColor3 = Color3.fromRGB(14, 18, 25),
+			BackgroundTransparency = 0.2,
+			BorderSizePixel = 0,
+			Active = true,
+			ZIndex = 4,
+			Visible = Core.State.Camera.InfoWidget,
+		}, gui)
+		Core.Corner(UI.InfoPill, 15)
+		Core.Stroke(UI.InfoPill, Color3.fromRGB(56, 66, 84), 1, 0.35)
+		UI.InfoText = Core.New("TextLabel", {
+			Size = UDim2.new(1, -16, 1, 0),
+			Position = UDim2.fromOffset(8, 0),
+			BackgroundTransparency = 1,
+			Text = "60 FPS  ·  0.0 st/s  ·  20:30",
+			TextColor3 = Color3.fromRGB(232, 238, 246),
+			Font = Enum.Font.SourceSansBold,
+			TextSize = 12,
+		}, UI.InfoPill)
+		UI.MakeDraggable(UI.InfoPill, UI.InfoPill)
+
+		-- Тост уведомлений
+		UI.ToastFrame = Core.New("Frame", {
+			Position = UDim2.new(0.5, -135, 1, -64),
+			Size = UDim2.fromOffset(270, 34),
+			BackgroundColor3 = Color3.fromRGB(16, 20, 28),
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			ZIndex = 10,
+			Visible = false,
+		}, gui)
+		Core.Corner(UI.ToastFrame, 17)
+		Core.Stroke(UI.ToastFrame, Core.State.Colors.Accent, 1, 0.45)
+		UI.ToastLabel = Core.New("TextLabel", {
+			Size = UDim2.new(1, -20, 1, 0),
+			Position = UDim2.fromOffset(10, 0),
+			BackgroundTransparency = 1,
+			Text = "",
+			TextColor3 = Color3.fromRGB(240, 246, 252),
+			TextTransparency = 1,
+			Font = Enum.Font.SourceSansBold,
+			TextSize = 13,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+		}, UI.ToastFrame)
+
+		-- Плавающая кнопка возврата из режима съёмки / свёрнутого состояния
+		UI.FloatBtn = Core.New("Frame", {
+			Position = UDim2.fromOffset(16, 110),
+			Size = UDim2.fromOffset(48, 48),
+			BackgroundColor3 = Color3.fromRGB(14, 18, 26),
+			BackgroundTransparency = 0.14,
+			BorderSizePixel = 0,
+			Active = true,
+			ZIndex = 8,
+			Visible = false,
+		}, gui)
+		Core.Corner(UI.FloatBtn, 24)
+		Core.Stroke(UI.FloatBtn, Core.State.Colors.Accent, 1.5, 0.15)
+		Core.New("TextLabel", {
+			Size = UDim2.new(1, 0, 1, 0),
+			BackgroundTransparency = 1,
+			Text = "LV",
+			TextColor3 = Color3.fromRGB(240, 246, 252),
+			Font = Enum.Font.SourceSansBold,
+			TextSize = 16,
+		}, UI.FloatBtn)
+		UI.MakeDraggable(UI.FloatBtn, UI.FloatBtn, function()
+			UI.SetPhotoMode(false)
+		end)
+
+		-- Основное мобильное окно студии (явные размеры под любой экран)
+		local vp = getViewport()
+		local theme = Data.GetUiTheme()
+		local winW = math.min(316, math.max(264, math.floor(vp.X * 0.42)))
+		local winH = math.min(372, math.max(296, math.floor(vp.Y * 0.72)))
+		local headerH = 42
+		local tabBarH = 34
+		local contentH = winH - headerH - tabBarH - 12
+
+		local main = Core.New("Frame", {
+			Name = "StudioWindow",
+			Position = UDim2.fromOffset(16, math.max(76, math.floor((vp.Y - winH) * 0.52))),
+			Size = UDim2.fromOffset(winW, winH),
+			BackgroundColor3 = theme.PanelBg,
+			BackgroundTransparency = Core.Clamp(Core.State.Tuning.HudOpacity + theme.BgTrans * 0.5, 0, 0.68),
+			BorderSizePixel = 0,
+			Active = true,
+			ClipsDescendants = true,
+			ZIndex = 5,
+		}, gui)
+		Core.Corner(main, 14)
+		local mainStroke = Core.Stroke(main, theme.Border, 1, 0.25)
+		table.insert(UI.ThemeRefs, { Obj = main, Prop = "BackgroundColor3", Role = "PanelBg" })
+		table.insert(UI.ThemeRefs, { Obj = mainStroke, Prop = "Color", Role = "Border" })
+		UI.Main = main
+
+		-- Заголовок окна (служит ручкой для перетаскивания пальцем)
+		local header = Core.New("Frame", {
+			Name = "Header",
+			Size = UDim2.new(1, 0, 0, headerH),
+			BackgroundColor3 = theme.HeaderBg,
+			BackgroundTransparency = 0.15,
+			BorderSizePixel = 0,
+			Active = true,
+		}, main)
+		table.insert(UI.ThemeRefs, { Obj = header, Prop = "BackgroundColor3", Role = "HeaderBg" })
+
+		local titleL = Core.New("TextLabel", {
+			Position = UDim2.fromOffset(14, 5),
+			Size = UDim2.new(1, -112, 0, 18),
+			BackgroundTransparency = 1,
+			Text = Core.State.Tuning.HudTitle,
+			TextColor3 = theme.TextMain,
+			Font = Enum.Font.SourceSansBold,
+			TextSize = 15,
+			TextXAlignment = Enum.TextXAlignment.Left,
+		}, header)
+		table.insert(UI.ThemeRefs, { Obj = titleL, Prop = "TextColor3", Role = "TextMain" })
+
+		local subL = Core.New("TextLabel", {
+			Position = UDim2.fromOffset(14, 21),
+			Size = UDim2.new(1, -112, 0, 15),
+			BackgroundTransparency = 1,
+			Text = "Косметический движок",
+			TextColor3 = theme.TextMuted,
+			Font = Enum.Font.SourceSans,
+			TextSize = 11,
+			TextXAlignment = Enum.TextXAlignment.Left,
+		}, header)
+		table.insert(UI.ThemeRefs, { Obj = subL, Prop = "TextColor3", Role = "TextMuted" })
+
+		local function makeHeadBtn(xOffset, label, bg, fg, onClick)
+			local b = Core.New("TextButton", {
+				Position = UDim2.new(1, xOffset, 0.5, -14),
+				Size = UDim2.fromOffset(28, 28),
+				BackgroundColor3 = bg,
+				AutoButtonColor = false,
+				Text = label,
+				TextColor3 = fg,
+				Font = Enum.Font.SourceSansBold,
+				TextSize = 14,
+			}, header)
+			Core.Corner(b, 8)
+			Core.Bind(b.Activated:Connect(onClick))
+			return b
+		end
+
+		makeHeadBtn(-98, "Ф", Color3.fromRGB(28, 36, 48), Color3.fromRGB(190, 224, 255), function()
+			UI.SetPhotoMode(true)
+		end)
+		makeHeadBtn(-66, "–", Color3.fromRGB(30, 38, 50), Color3.fromRGB(220, 228, 240), function()
+			UI.SetPhotoMode(true)
+		end)
+		makeHeadBtn(-34, "×", theme.DangerBg, theme.DangerText, function()
+			if Loop.DestroyAll then Loop.DestroyAll() end
+		end)
+
+		UI.MakeDraggable(header, main)
+
+		-- Полоса вкладок (горизонтальный скролл под палец)
+		local tabScroll = Core.New("ScrollingFrame", {
+			Position = UDim2.fromOffset(8, headerH + 4),
+			Size = UDim2.new(1, -16, 0, tabBarH - 4),
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			ScrollBarThickness = 0,
+			ScrollingDirection = Enum.ScrollingDirection.X,
+			CanvasSize = UDim2.fromOffset(406, 0),
+		}, main)
+
+		local tabs = {
+			{ Id = "auras", Name = "Ауры", W = 56 },
+			{ Id = "particles", Name = "Частицы", W = 66 },
+			{ Id = "world", Name = "Мир", W = 50 },
+			{ Id = "sliders", Name = "Тюнинг", W = 64 },
+			{ Id = "themes", Name = "Цвета", W = 58 },
+			{ Id = "studio", Name = "RGB/Слот", W = 72 },
+			{ Id = "camera", Name = "Экран", W = 58 },
+		}
+
+		local tx = 0
+		for _, t in ipairs(tabs) do
+			local tb = Core.New("TextButton", {
+				Position = UDim2.fromOffset(tx, 1),
+				Size = UDim2.fromOffset(t.W, 26),
+				BackgroundColor3 = Color3.fromRGB(18, 22, 30),
+				AutoButtonColor = false,
+				Text = t.Name,
+				TextColor3 = theme.TextMuted,
+				Font = Enum.Font.SourceSansBold,
+				TextSize = 12,
+			}, tabScroll)
+			Core.Corner(tb, 7)
+			local tst = Core.Stroke(tb, theme.Border, 1, 0.65)
+			UI.TabButtons[t.Id] = { Btn = tb, Stroke = tst }
+
+			local tabId = t.Id
+			Core.Bind(tb.Activated:Connect(function()
+				UI.SwitchTab(tabId)
+			end))
+			tx = tx + t.W + 5
+		end
+		tabScroll.CanvasSize = UDim2.fromOffset(tx, 0)
+
+		-- Контейнер страниц
+		local content = Core.New("Frame", {
+			Position = UDim2.fromOffset(8, headerH + tabBarH + 6),
+			Size = UDim2.new(1, -16, 0, contentH),
+			BackgroundTransparency = 1,
+		}, main)
+
+		buildAurasPage(makePage(content, "auras"))
+		buildParticlesPage(makePage(content, "particles"))
+		buildWorldPage(makePage(content, "world"))
+		buildSlidersPage(makePage(content, "sliders"))
+		buildThemesPage(makePage(content, "themes"))
+		buildStudioPage(makePage(content, "studio"))
+		buildCameraPage(makePage(content, "camera"))
+
+		UI.SwitchTab(Core.State.ActiveTab)
+		UI.Toast("Luau Visuals готов")
+	end
+
+	function UI.DestroyAll()
+		Core.SafeDestroy(UI.ScreenGui)
+		UI.ScreenGui = nil
+		UI.Main = nil
+		UI.FloatBtn = nil
+		UI.InfoPill = nil
+		UI.InfoText = nil
+		UI.ToastFrame = nil
+		UI.ToastLabel = nil
+		UI.VignetteTop = nil
+		UI.VignetteBottom = nil
+		UI.LetterTop = nil
+		UI.LetterBottom = nil
+		UI.Crosshair = nil
+		UI.Pages = {}
+		UI.TabButtons = {}
+		UI.SyncCallbacks = {}
+		UI.ThemeRefs = {}
+	end
+end
+
+-- ============================================================================
+-- МОДУЛЬ 7: ГЛАВНЫЙ ЦИКЛ АНИМАЦИИ, ФИЗИКА ВИЗУАЛОВ, РЕСПАВН И ЗАПУСК
+-- Единый оптимизированный RenderStepped с безопасным Raycast и мягким Chroma
+-- ============================================================================
+
+do
+	local elapsed = 0
+	local hue = 0
+	local fpsAccum = 0
+	local fpsFrames = 0
+	local rayParams = nil
+
+	pcall(function()
+		rayParams = RaycastParams.new()
+		local okEx = pcall(function()
+			rayParams.FilterType = Enum.RaycastFilterType.Exclude
+		end)
+		if not okEx then
+			rayParams.FilterType = Enum.RaycastFilterType.Blacklist
+		end
+		rayParams.IgnoreWater = true
+	end)
+
+	local function safeGroundY(char, root)
+		if rayParams and char then
+			local ok, result = pcall(function()
+				rayParams.FilterDescendantsInstances = { char, FX.Folder, FX.ExtrasFolder, Env.WeatherPart }
+				return Workspace:Raycast(root.Position, Vector3.new(0, -10, 0), rayParams)
+			end)
+			if ok and result then
+				return result.Position.Y + 0.08
+			end
+		end
+		return root.Position.Y - 2.85
+	end
+
+	local function animateGyroRings(dt, rootPos)
+		if not Core.State.Auras.GyroRings then return end
+		local baseR = Core.State.Tuning.OrbitRadius
+		local speed = Core.State.Tuning.OrbitSpeed
+		local low = Core.State.LowEndMode
+
+		for rIdx, ring in ipairs(FX.GyroRings) do
+			if not low or rIdx == 1 then
+				local cfg = ring.Config
+				ring.Angle = ring.Angle + dt * speed * cfg.SpeedMult
+				local rad = baseR * cfg.RadiusMult
+				local rotCF = CFrame.new(rootPos)
+					* CFrame.Angles(cfg.TiltX + math.sin(elapsed * 0.6 + rIdx) * 0.14, ring.Angle * 0.35, cfg.TiltZ)
+				local count = #ring.Nodes
+				for i = 1, count do
+					local th = ring.Angle + ((math.pi * 2) / count) * (i - 1)
+					local worldPos = (rotCF * CFrame.new(math.cos(th) * rad, 0, math.sin(th) * rad)).Position
+					ring.Nodes[i].CFrame = CFrame.new(worldPos)
+				end
+				for oIdx, orb in ipairs(ring.Orbs) do
+					local oth = ring.Angle * 1.45 + (math.pi * (oIdx - 1))
+					local oPos = (rotCF * CFrame.new(math.cos(oth) * rad, 0, math.sin(oth) * rad)).Position
+					orb.CFrame = CFrame.new(oPos)
+				end
+			end
+		end
+	end
+
+	local function animateWings(rootCF, moveSpeed)
+		if not Core.State.Auras.EnergyWings then return end
+		local span = Core.State.Tuning.WingSpan
+		local flapSpeed = Core.State.Tuning.WingSpeed + math.min(1.6, moveSpeed * 0.05)
+		local flap = math.sin(elapsed * flapSpeed * 2.2) * (0.28 + math.min(0.2, moveSpeed * 0.01))
+		local spread = 0.25 + math.min(0.35, moveSpeed * 0.018)
+
+		local backCenter = rootCF * CFrame.new(0, 0.72, 0.72)
+		if FX.Wings.CoreL then
+			FX.Wings.CoreL.CFrame = backCenter * CFrame.new(-0.48, 0, 0)
+		end
+		if FX.Wings.CoreR then
+			FX.Wings.CoreR.CFrame = backCenter * CFrame.new(0.48, 0, 0)
+		end
+
+		local function updateSide(sideSign, corePart, list)
+			if not corePart then return end
+			for _, f in ipairs(list) do
+				local lx = sideSign * (f.Length * span) * math.cos(flap + spread)
+				local ly = f.SpreadY * span + math.sin(elapsed * 2.0 + f.Index * 0.3) * 0.14
+				local lz = f.CurveZ * span + math.sin(flap + spread) * (1.2 + f.Ratio * 0.8)
+				local tipCF = corePart.CFrame * CFrame.new(lx, ly, lz)
+				f.Tip.CFrame = tipCF
+			end
+		end
+
+		updateSide(-1, FX.Wings.CoreL, FX.Wings.Left)
+		updateSide(1, FX.Wings.CoreR, FX.Wings.Right)
+	end
+
+	local function animateCrown(head, rootPos)
+		if not Core.State.Auras.CrownHalo then return end
+		local center = (head and head.Position or (rootPos + Vector3.new(0, 1.5, 0))) + Vector3.new(0, 1.45 + math.sin(elapsed * 2.2) * 0.12, 0)
+		local rad = 1.05
+		local nCount = #FX.Crown.Nodes
+		for i = 1, nCount do
+			local th = elapsed * 0.85 + ((math.pi * 2) / nCount) * (i - 1)
+			local pos = center + Vector3.new(math.cos(th) * rad, 0, math.sin(th) * rad)
+			FX.Crown.Nodes[i].CFrame = CFrame.new(pos)
+		end
+		for i, sp in ipairs(FX.Crown.Spikes) do
+			local h = 0.55 + math.sin(elapsed * 3.1 + i) * 0.14
+			sp.Tip.CFrame = CFrame.new(sp.Base.Position + Vector3.new(0, h, 0))
+		end
+	end
+
+	local function animateGroundSigil(char, root)
+		if not Core.State.Auras.GroundSigil then return end
+		local gy = safeGroundY(char, root)
+		if not FX.LastGroundY then
+			FX.LastGroundY = gy
+		else
+			FX.LastGroundY = Core.Lerp(FX.LastGroundY, gy, 0.25)
+		end
+		local center = Vector3.new(root.Position.X, FX.LastGroundY, root.Position.Z)
+		local pulse = 1 + math.sin(elapsed * 1.9) * 0.06
+		local rOut = Core.State.Tuning.OrbitRadius * 1.08 * pulse
+		local rIn = rOut * 0.58
+
+		local oCount = #FX.Sigil.OuterNodes
+		for i = 1, oCount do
+			local th = elapsed * 0.42 + ((math.pi * 2) / oCount) * (i - 1)
+			FX.Sigil.OuterNodes[i].CFrame = CFrame.new(center + Vector3.new(math.cos(th) * rOut, 0, math.sin(th) * rOut))
+		end
+
+		local iCount = #FX.Sigil.InnerNodes
+		for i = 1, iCount do
+			local th = -elapsed * 0.72 + ((math.pi * 2) / iCount) * (i - 1)
+			FX.Sigil.InnerNodes[i].CFrame = CFrame.new(center + Vector3.new(math.cos(th) * rIn, 0.04, math.sin(th) * rIn))
+		end
+	end
+
+	local function animateShards(rootPos)
+		if not Core.State.Auras.OrbitShards then return end
+		local baseR = Core.State.Tuning.OrbitRadius * 0.96
+		for i, sh in ipairs(FX.Shards) do
+			local th = elapsed * (0.95 * Core.State.Tuning.OrbitSpeed) + sh.Phase
+			local bob = math.sin(elapsed * 2.1 + i) * 0.48 + sh.Height
+			local pos = rootPos + Vector3.new(math.cos(th) * baseR, bob, math.sin(th) * baseR)
+			sh.Part.CFrame = CFrame.new(pos) * CFrame.Angles(elapsed * 1.2 + i, th, math.sin(elapsed + i) * 0.4)
+		end
+	end
+
+	local function animateLightning(dt, rootPos)
+		if not Core.State.Auras.Lightning then return end
+		FX.BoltTimer = FX.BoltTimer + dt
+		if FX.BoltTimer < 0.085 then return end
+		FX.BoltTimer = 0
+		for _, bolt in ipairs(FX.Lightning) do
+			local a0 = math.random() * math.pi * 2
+			local r0 = 0.8 + math.random() * 1.2
+			local y0 = (math.random() - 0.5) * 3.0
+			local p0 = rootPos + Vector3.new(math.cos(a0) * r0, y0, math.sin(a0) * r0)
+			for s, node in ipairs(bolt.Nodes) do
+				local jitter = Vector3.new(
+					(math.random() - 0.5) * 1.4,
+					(math.random() - 0.5) * 1.4,
+					(math.random() - 0.5) * 1.4
+				)
+				node.CFrame = CFrame.new(p0 + Vector3.new(0, (s - 1) * 0.72, 0) + jitter)
+			end
+		end
+	end
+
+	local function animateShockwaves(dt, rootPos)
+		if not Core.State.Auras.Shockwaves or Core.State.LowEndMode then return end
+		local gy = (FX.LastGroundY or (rootPos.Y - 2.8)) + 0.04
+		for _, sw in ipairs(FX.Shockwaves) do
+			sw.Progress = sw.Progress + dt * 0.48
+			if sw.Progress > 1 then
+				sw.Progress = sw.Progress - 1
+			end
+			local p = sw.Progress
+			local rad = 1.2 + p * 6.4
+			local trans = 0.25 + p * 0.75
+			local nCount = #sw.Nodes
+			for i = 1, nCount do
+				local th = ((math.pi * 2) / nCount) * (i - 1)
+				sw.Nodes[i].CFrame = CFrame.new(Vector3.new(rootPos.X + math.cos(th) * rad, gy, rootPos.Z + math.sin(th) * rad))
+			end
+			local nSeq = NumberSequence.new(trans)
+			for _, b in ipairs(sw.Beams) do
+				Core.SafeSet(b, "Transparency", nSeq)
+			end
+		end
+	end
+
+	local function animateChroma(dt)
+		if not Core.State.ChromaMode then return end
+		hue = (hue + dt * Core.State.ChromaSpeed * 0.45) % 1
+		local c1 = Core.HSV(hue, 0.85, 1)
+		local c2 = Core.HSV(hue + 0.14, 0.78, 1)
+		local cOut = Core.HSV(hue + 0.06, 0.35, 1)
+		Core.State.Colors.Primary = c1
+		Core.State.Colors.Secondary = c2
+		Core.State.Colors.Accent = c1
+		Core.State.Colors.HighlightFill = c1
+		Core.State.Colors.HighlightOutline = cOut
+		Core.State.Colors.TrailStart = c1
+		Core.State.Colors.TrailEnd = c2
+		Core.State.Colors.Particle = cOut
+		FX.ApplyColors()
+	end
+
+	local function animateDynamicMood(moveSpeed)
+		-- Пульсация света и контура Highlight
+		if FX.PointLight and Core.State.Auras.LightCore then
+			local pulse = 1 + math.sin(elapsed * 2.6) * 0.22
+			Core.SafeSet(FX.PointLight, "Brightness", Core.State.Tuning.LightBrightness * pulse)
+		end
+		-- Линии скорости активируются при движении
+		if FX.Particles.SpeedLines and Core.State.Particles.SpeedLines then
+			local rate = moveSpeed > 10 and math.min(48, math.floor((moveSpeed - 8) * 2.6)) or 0
+			Core.SafeSet(FX.Particles.SpeedLines, "Rate", rate)
+		end
+	end
+
+	local function updateWeatherAnchor()
+		if not Env.WeatherPart or Core.State.Weather == "none" then return end
+		local cam = Workspace.CurrentCamera
+		if cam then
+			local pos = cam.CFrame.Position + Vector3.new(0, 18, 0)
+			if Core.State.Weather == "fireflies" then
+				pos = cam.CFrame.Position + cam.CFrame.LookVector * 8
+			end
+			Env.WeatherPart.CFrame = CFrame.new(pos)
+		end
+	end
+
+	local function updateDayNight(dt)
+		if not Core.State.DayNightCycle then return end
+		Core.State.Lighting.ClockTime = (Core.State.Lighting.ClockTime + dt * Core.State.DayNightSpeed * 0.4) % 24
+		pcall(function()
+			Lighting.ClockTime = Core.State.Lighting.ClockTime
+		end)
+	end
+
+	local function updateCameraBob(moveSpeed)
+		if not Core.State.Camera.RunBob or moveSpeed < 8 then return end
+		pcall(function()
+			local cam = Workspace.CurrentCamera
+			if cam then
+				local bobY = math.sin(elapsed * 11) * 0.0025
+				local bobZ = math.cos(elapsed * 5.5) * 0.002
+				cam.CFrame = cam.CFrame * CFrame.Angles(bobY, 0, bobZ)
+			end
+		end)
+	end
+
+	local function updateInfoPill(dt, moveSpeed)
+		if not Core.State.Camera.InfoWidget or not UI.InfoText then return end
+		fpsAccum = fpsAccum + dt
+		fpsFrames = fpsFrames + 1
+		if fpsAccum >= 0.25 then
+			local fps = math.floor(fpsFrames / fpsAccum + 0.5)
+			fpsAccum = 0
+			fpsFrames = 0
+			local spdStr = tostring(Core.Round(moveSpeed, 1))
+			local clkStr = Core.FormatClock(Core.State.Lighting.ClockTime)
+			local fxCount = FX.GetActiveCount and FX.GetActiveCount() or 0
+			UI.InfoText.Text = tostring(fps) .. " FPS  ·  " .. spdStr .. " st/s  ·  " .. clkStr .. "  ·  " .. tostring(fxCount) .. " FX"
+		end
+	end
+
+	function Loop.DestroyAll()
+		if Core.Destroyed then return end
+		Core.Destroyed = true
+		for _, c in ipairs(Core.Connections) do
+			pcall(function()
+				if c and c.Connected then
+					c:Disconnect()
+				end
+			end)
+		end
+		Core.Connections = {}
+		FX.ClearAll()
+		Env.DestroyAll()
+		UI.DestroyAll()
+		Core.RestoreEnvironment()
+		pcall(function()
+			if type(shared) == "table" and shared[Core.TAG] then
+				shared[Core.TAG] = nil
+			end
+		end)
+	end
+
+	function Loop.Start()
+		Core.CleanupOldCopies()
+		Core.SnapshotEnvironment()
+
+		pcall(function()
+			if type(shared) == "table" then
+				shared[Core.TAG] = Loop.DestroyAll
+			end
+		end)
+
+		-- UI открывается мгновенно без ожидания Character!
+		Env.BuildLightingEffects()
+		Env.BuildWeather()
+		Env.ApplyCameraSettings()
+		UI.Build()
+		-- Сохраняем точные цвета и переключатели, заданные пользователем в конструкторе
+		if Env.Atmosphere then
+			local initPreset = Data.FindById(Data.Presets, Core.State.ActivePreset)
+			if initPreset then
+				Core.SafeSet(Env.Atmosphere, "Color", initPreset.AtmoColor)
+				Core.SafeSet(Env.Atmosphere, "Decay", initPreset.AtmoDecay)
+				Core.SafeSet(Lighting, "FogColor", initPreset.FogColor)
+				Core.SafeSet(Lighting, "Ambient", initPreset.Ambient)
+				Core.SafeSet(Lighting, "OutdoorAmbient", initPreset.OutdoorAmbient)
+			end
+		end
+
+		if LocalPlayer.Character then
+			task.spawn(function()
+				FX.AttachToCharacter(LocalPlayer.Character)
+			end)
+		end
+
+		Core.Bind(LocalPlayer.CharacterAdded:Connect(function(newChar)
+			if not Core.Destroyed then
+				task.spawn(function()
+					FX.AttachToCharacter(newChar)
+				end)
+			end
+		end))
+
+		Core.Bind(RunService.RenderStepped:Connect(function(rawDt)
+			if Core.Destroyed then return end
+			local dt = math.min(rawDt or 0.016, 0.05)
+			elapsed = elapsed + dt
+
+			updateDayNight(dt)
+			updateWeatherAnchor()
+			animateChroma(dt)
+
+			local char = LocalPlayer.Character
+			local root, head, leftHand, rightHand = Core.GetCharacterParts(char)
+			local moveSpeed = 0
+			if root then
+				local vel = root.AssemblyLinearVelocity or root.Velocity or Vector3.new(0, 0, 0)
+				moveSpeed = Vector3.new(vel.X, 0, vel.Z).Magnitude
+				local rootPos = root.Position
+				animateGyroRings(dt, rootPos)
+				animateWings(root.CFrame, moveSpeed)
+				animateCrown(head, rootPos)
+				animateGroundSigil(char, root)
+				animateShards(rootPos)
+				animateLightning(dt, rootPos)
+				animateShockwaves(dt, rootPos)
+				if FX.AnimateExtras then
+					local gy = FX.LastGroundY or (rootPos.Y - 2.85)
+					FX.AnimateExtras(dt, elapsed, char, root, leftHand, rightHand, moveSpeed, gy)
+				end
+				animateDynamicMood(moveSpeed)
+			end
+
+			updateCameraBob(moveSpeed)
+			updateInfoPill(dt, moveSpeed)
+		end))
+	end
+
+	Loop.Start()
+end
